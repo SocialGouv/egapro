@@ -10,6 +10,18 @@ export type { DispatchResult } from "./dispatch.js";
 export type { ScheduleDefinition, ScheduleOutcome };
 export { SCHEDULES };
 
+/**
+ * How long a completed reminder job stays in `pgboss.job`.
+ *
+ * The `healthcheck` worker reads the last `completed` job of each queue to know
+ * a reminder actually ran (`packages/healthcheck/src/probes/jobs/`). pg-boss
+ * deletes completed jobs 7 days after completion by default, which would erase
+ * a monthly or yearly reminder weeks before its next run — the probe would then
+ * report a missing history as a missed job. One year plus margin covers the
+ * longest cron; the volume is one row per tick and per queue.
+ */
+export const COMPLETION_TRACE_RETENTION_SECONDS = 400 * 24 * 60 * 60;
+
 function formatOutcome(outcome: ScheduleOutcome): string {
 	if ("deletedCount" in outcome) {
 		return `deleted=${outcome.deletedCount}, cutoff=${outcome.cutoffYear}, retention=${outcome.retentionYears}`;
@@ -53,7 +65,10 @@ export async function registerSchedules(
 			schedule.name,
 			schedule.cron,
 			{},
-			{ tz: schedule.timeZone },
+			{
+				tz: schedule.timeZone,
+				deleteAfterSeconds: COMPLETION_TRACE_RETENTION_SECONDS,
+			},
 		);
 	}
 

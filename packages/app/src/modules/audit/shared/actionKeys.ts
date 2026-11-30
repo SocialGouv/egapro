@@ -62,6 +62,13 @@ export const AUDIT_ACTIONS = {
 
 	// ── GIP MDS ────────────────────────────────────────────
 	GIP_MDS_IMPORT: "gip_mds.import",
+	/**
+	 * Manual re-import from the back-office. Kept apart from `GIP_MDS_IMPORT`,
+	 * which the daily CronJob writes: sharing the action let an operator's
+	 * manual import make a dead CronJob look fresh on the supervision screen
+	 * (#5197, review).
+	 */
+	GIP_MDS_MANUAL_IMPORT: "gip_mds.manual_import",
 
 	// ── Admin reads ───────────────────────────────────────
 	ADMIN_DECLARATIONS_SEARCH: "admin_declarations.search",
@@ -205,6 +212,7 @@ export const AUDIT_ACTION_CATEGORIES: Record<AuditActionKey, AuditCategory> = {
 	[AUDIT_ACTIONS.PROFILE_UPDATE]: "mutation",
 
 	[AUDIT_ACTIONS.GIP_MDS_IMPORT]: "system",
+	[AUDIT_ACTIONS.GIP_MDS_MANUAL_IMPORT]: "system",
 
 	[AUDIT_ACTIONS.ADMIN_DECLARATIONS_SEARCH]: "read_sensitive",
 	[AUDIT_ACTIONS.ADMIN_DECLARATION_GET_BY_ID]: "read_sensitive",
