@@ -31,7 +31,7 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           label_trigger: question
           claude_args: >-
-            --model claude-opus-5
+            --model claude-opus-5-5
             --effort high
             --max-turns 50
             --mcp-config '{"mcpServers":{"dsfr":{"command":"npx","args":["-y","dsfr-mcp@1.4.0"]}}}'
