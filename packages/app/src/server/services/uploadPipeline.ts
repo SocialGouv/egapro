@@ -3,6 +3,7 @@ import "server-only";
 import { and, count, eq, sql } from "drizzle-orm";
 
 import { MAX_CSE_FILES } from "~/modules/cseOpinion/types";
+import type { StagedJointUpload } from "~/modules/declaration-remuneration/shared/draft/staged";
 import {
 	type DeclarationFsmStatus,
 	isJointEvaluationWritable,
@@ -14,10 +15,14 @@ import {
 } from "~/modules/shared/uploadConfig";
 import { loadLastTransmission } from "~/server/api/routers/statusHistoryHelpers";
 import { db } from "~/server/db";
-import { resolveCurrentDeclarationId } from "~/server/db/declarationConditions";
+import {
+	type CurrentDeclarationForWrite,
+	resolveCurrentDeclarationForWrite,
+} from "~/server/db/declarationConditions";
 import { declarations, files } from "~/server/db/schema";
 
 import { getRequiredContentTypes } from "./cseRequiredContentTypes";
+import { writeStagedJointUpload } from "./declarationDraftStaging";
 import { handleStreamingUpload, type UploadFailureReason } from "./fileUpload";
 import { isFormalNoticeAvailableFor } from "./formalNoticeExposure";
 import { deleteFile as deleteS3File } from "./s3";
@@ -167,6 +172,45 @@ export async function runUploadPipeline(
 	// S3 object is now committed. Any failure from here on must trigger a
 	// compensating delete to avoid orphan blobs.
 	try {
+		// A closed démarche keeps its transmitted report readable until the
+		// déposant transmits again: the re-upload is staged in the draft and only
+		// promoted by `submitJointEvaluation`.
+		//
+		// The status and the draft are re-read under the row lock: the snapshot
+		// resolved before the stream is stale by now (the démarche can be
+		// re-opened, or another tab can save the second-declaration draft or the
+		// CSE opinion during a slow upload), and merging into it would silently
+		// drop that concurrent save.
+		const staging =
+			input.flowType === "joint_evaluation"
+				? await stageJointUploadUnderLock({
+						declarationId: declaration.id,
+						upload: {
+							fileId: streamResult.fileId,
+							fileName: input.fileName,
+							filePath: streamResult.key,
+							uploadedAt: new Date().toISOString(),
+						},
+					})
+				: ({ staged: false } as const);
+		if (staging.staged) {
+			const replacedStagedPath = staging.replacedStagedPath;
+			if (replacedStagedPath) {
+				void deleteS3File(replacedStagedPath).catch((err) => {
+					console.error(
+						"[uploadPipeline] best-effort delete of replaced staged file failed",
+						{ filePath: replacedStagedPath, err },
+					);
+				});
+			}
+			return {
+				ok: true,
+				fileId: streamResult.fileId,
+				fileName: input.fileName,
+				filePath: streamResult.key,
+			};
+		}
+
 		const { fileId, replacedFilePath } = await commitFileRow({
 			declarationId: declaration.id,
 			flowType: input.flowType,
@@ -252,9 +296,67 @@ async function compensateS3Commit(key: string): Promise<"ok" | "failed"> {
 async function findCurrentDeclaration(
 	siren: string,
 	year: number,
-): Promise<{ id: string } | null> {
-	const id = await resolveCurrentDeclarationId(db, siren, year);
-	return id === null ? null : { id };
+): Promise<CurrentDeclarationForWrite | null> {
+	return resolveCurrentDeclarationForWrite(db, siren, year);
+}
+
+type StageJointUploadInput = {
+	declarationId: string;
+	upload: StagedJointUpload;
+};
+
+type StageJointUploadResult =
+	| { staged: true; replacedStagedPath: string | null }
+	| { staged: false };
+
+/**
+ * Stages a joint-evaluation report only if the démarche is still closed *at
+ * commit time*, and merges into the draft read under the row lock.
+ *
+ * The declaration row resolved before the stream cannot be reused: a slow
+ * upload gives a concurrent tab time to save the second-declaration draft or
+ * the CSE opinion, and to re-open or finalize the démarche. Merging the stale
+ * snapshot would overwrite that save. When the status is no longer
+ * `demarche_completed`, the caller falls back to the transmitted-file upsert.
+ */
+async function stageJointUploadUnderLock(
+	input: StageJointUploadInput,
+): Promise<StageJointUploadResult> {
+	return db.transaction(async (tx) => {
+		const [locked] = await tx
+			.select({
+				status: declarations.status,
+				draft: declarations.draft,
+				draftUpdatedAt: declarations.draftUpdatedAt,
+			})
+			.from(declarations)
+			.where(eq(declarations.id, input.declarationId))
+			.for("update")
+			.limit(1);
+
+		if (!locked || locked.status !== "demarche_completed") {
+			return { staged: false };
+		}
+
+		// The deposit window is re-read under the same lock: a concurrent CSE
+		// opinion finalization during the stream closes it, and the report must
+		// not land in the draft after the deadline (#4982).
+		const lastTransmission = await loadLastTransmission(
+			tx,
+			input.declarationId,
+		);
+		if (!isJointEvaluationWritable(locked.status, lastTransmission)) {
+			throw new JointEvaluationUnavailableError();
+		}
+
+		const replacedStagedPath = await writeStagedJointUpload(
+			tx,
+			input.declarationId,
+			locked,
+			input.upload,
+		);
+		return { staged: true, replacedStagedPath };
+	});
 }
 
 async function readDeclarationStatus(

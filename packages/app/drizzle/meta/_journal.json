@@ -470,6 +470,13 @@
 			"when": 1794908035689,
 			"tag": "0066_backfill-user-last-activity",
 			"breakpoints": true
+		},
+		{
+			"idx": 67,
+			"version": "7",
+			"when": 1796026165958,
+			"tag": "0067_demarche-reopened-event",
+			"breakpoints": true
 		}
 	]
 }
