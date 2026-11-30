@@ -86,6 +86,10 @@ export function ProfileModal() {
 		: [];
 
 	const submitForReview = form.handleSubmit((data) => {
+		if (listProfileChanges(profileQuery.data, data).length === 0) {
+			closeModal();
+			return;
+		}
 		flushSync(() => setPendingUpdate(data));
 		reviewHeadingRef.current?.focus();
 	});
@@ -141,7 +145,7 @@ export function ProfileModal() {
 											ref={titleRef}
 											tabIndex={-1}
 										>
-											Mon profil
+											Modifier mon profil
 										</h2>
 									</div>
 									<div className="fr-col-auto">
@@ -209,7 +213,7 @@ export function ProfileModal() {
 											</div>
 										</div>
 										<div className={`fr-mb-4w ${styles.emailBlock}`}>
-											<p className="fr-mb-0">
+											<p className="fr-mb-0 fr-text-title--grey">
 												E-mail :{" "}
 												<strong>{profileQuery.data?.email || "—"}</strong>
 											</p>
@@ -234,7 +238,6 @@ export function ProfileModal() {
 							<div className="fr-modal__footer">
 								{isReviewing && (
 									<ReviewActions
-										canConfirm={changes.length > 0}
 										isSaving={isSaving}
 										modalId={MODAL_ID}
 										onBack={backToFields}

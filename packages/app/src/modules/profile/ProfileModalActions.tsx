@@ -16,7 +16,7 @@ export function EditActions({ canReview, modalId }: EditActionsProps) {
 					form="profile-form"
 					type="submit"
 				>
-					Vérifier mes modifications
+					Enregistrer
 				</button>
 			</li>
 			<li>
@@ -27,7 +27,6 @@ export function EditActions({ canReview, modalId }: EditActionsProps) {
 }
 
 type ReviewActionsProps = {
-	canConfirm: boolean;
 	isSaving: boolean;
 	modalId: string;
 	onBack: () => void;
@@ -35,7 +34,6 @@ type ReviewActionsProps = {
 };
 
 export function ReviewActions({
-	canConfirm,
 	isSaving,
 	modalId,
 	onBack,
@@ -47,18 +45,16 @@ export function ReviewActions({
 
 	return (
 		<ul className={BUTTONS_GROUP_CLASS}>
-			{canConfirm && (
-				<li>
-					<button
-						aria-disabled={isSaving || undefined}
-						className="fr-btn"
-						onClick={onConfirm}
-						type="button"
-					>
-						{confirmLabel}
-					</button>
-				</li>
-			)}
+			<li>
+				<button
+					aria-disabled={isSaving || undefined}
+					className="fr-btn"
+					onClick={onConfirm}
+					type="button"
+				>
+					{confirmLabel}
+				</button>
+			</li>
 			<li>
 				<button
 					aria-disabled={isSaving || undefined}
