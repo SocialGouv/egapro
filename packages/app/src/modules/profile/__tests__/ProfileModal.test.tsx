@@ -214,19 +214,19 @@ describe("ProfileModal — shell", () => {
 		);
 	});
 
-	it("renders the review and cancel buttons, and no direct save button", () => {
+	it("renders the save and cancel buttons, and no confirmation before the review", () => {
 		render(<ProfileModal />);
 		expect(
-			screen.getByRole("button", {
-				name: "Vérifier mes modifications",
-				...hiddenOpt,
-			}),
+			screen.getByRole("button", { name: "Enregistrer", ...hiddenOpt }),
 		).toHaveAttribute("type", "submit");
 		expect(
 			screen.getByRole("button", { name: "Annuler", ...hiddenOpt }),
 		).toHaveAttribute("aria-controls", MODAL_ID);
 		expect(
-			screen.queryByRole("button", { name: /enregistrer/i, ...hiddenOpt }),
+			screen.queryByRole("button", {
+				name: "Confirmer et enregistrer",
+				...hiddenOpt,
+			}),
 		).not.toBeInTheDocument();
 	});
 });
@@ -317,9 +317,7 @@ describe("ProfileModal — identity fields", () => {
 			expect(mockRefetch).toHaveBeenCalled();
 		});
 		expect(screen.getByLabelText("Nom")).toHaveValue("");
-		expect(
-			screen.getByRole("button", { name: "Vérifier mes modifications" }),
-		).toBeEnabled();
+		expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
 	});
 
 	it("discards unsaved edits when the dialog is reopened", async () => {
@@ -436,7 +434,7 @@ describe("ProfileModal — validation", () => {
 		});
 
 		fireEvent.change(screen.getByLabelText("Nom"), {
-			target: { value: "Martin" },
+			target: { value: "Durand" },
 		});
 		fireEvent.submit(getElement("profile-form"));
 
@@ -522,23 +520,27 @@ describe("ProfileModal — review step", () => {
 		);
 	});
 
-	it("offers no confirmation when nothing was changed", async () => {
+	it.each([
+		{ case: "nothing was edited", edits: {} },
+		{
+			case: "the edits only change the formatting",
+			edits: { "profile-last-name": " Martin ", "profile-phone": "0122334455" },
+		},
+	])("closes the modal without a review step when $case", async ({ edits }) => {
+		const modal = mockDsfrModal();
 		await renderOpenModal();
 
-		await reviewEdits({});
+		for (const [id, value] of Object.entries(edits)) {
+			fireEvent.change(getElement(id), { target: { value } });
+		}
+		fireEvent.submit(getElement("profile-form"));
 
-		expect(
-			screen.getByText(
-				"Vous n’avez modifié aucune information : il n’y a rien à enregistrer.",
-			),
-		).toBeInTheDocument();
-		expect(screen.queryByRole("table")).not.toBeInTheDocument();
-		expect(
-			screen.queryByRole("button", { name: "Confirmer et enregistrer" }),
-		).not.toBeInTheDocument();
-		expect(
-			screen.getByRole("button", { name: "Revenir aux champs" }),
-		).toBeInTheDocument();
+		await waitFor(() => {
+			expect(modal.conceal).toHaveBeenCalledTimes(1);
+		});
+		expect(modal.focus).toHaveBeenCalledTimes(1);
+		expect(queryReviewHeading()).not.toBeInTheDocument();
+		expect(mockMutate).not.toHaveBeenCalled();
 	});
 
 	it("returns to the fields with the edits kept and the title focused", async () => {
@@ -567,9 +569,10 @@ describe("ProfileModal — review step", () => {
 		fireEvent.submit(getElement("profile-form"));
 
 		expect(queryReviewHeading()).not.toBeInTheDocument();
-		expect(
-			screen.getByRole("button", { name: "Vérifier mes modifications" }),
-		).toHaveAttribute("aria-disabled", "true");
+		expect(screen.getByRole("button", { name: "Enregistrer" })).toHaveAttribute(
+			"aria-disabled",
+			"true",
+		);
 		expect(screen.getByRole("alert")).toHaveTextContent(
 			"Vos informations de profil n’ont pas pu être chargées.",
 		);
@@ -585,9 +588,10 @@ describe("ProfileModal — review step", () => {
 		fireEvent.submit(getElement("profile-form"));
 
 		expect(queryReviewHeading()).not.toBeInTheDocument();
-		expect(
-			screen.getByRole("button", { name: "Vérifier mes modifications" }),
-		).toHaveAttribute("aria-disabled", "true");
+		expect(screen.getByRole("button", { name: "Enregistrer" })).toHaveAttribute(
+			"aria-disabled",
+			"true",
+		);
 	});
 
 	it("saves nothing when the review is cancelled, and reopens on the stored values", async () => {

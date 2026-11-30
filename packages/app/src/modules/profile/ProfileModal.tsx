@@ -86,6 +86,10 @@ export function ProfileModal() {
 		: [];
 
 	const submitForReview = form.handleSubmit((data) => {
+		if (listProfileChanges(profileQuery.data, data).length === 0) {
+			closeModal();
+			return;
+		}
 		flushSync(() => setPendingUpdate(data));
 		reviewHeadingRef.current?.focus();
 	});
@@ -234,7 +238,6 @@ export function ProfileModal() {
 							<div className="fr-modal__footer">
 								{isReviewing && (
 									<ReviewActions
-										canConfirm={changes.length > 0}
 										isSaving={isSaving}
 										modalId={MODAL_ID}
 										onBack={backToFields}
