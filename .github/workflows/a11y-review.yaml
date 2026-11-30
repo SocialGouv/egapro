@@ -1,0 +1,229 @@
+# Revue RGAA de chaque pull request, bornée à son diff (docs/accessibilite-ultra11y.md).
+#
+#   static ──► adjudicate (seulement s'il reste des critères à arbitrer) ──► publish
+#
+# - static : aucun secret. Fichiers d'interface modifiés sous packages/app depuis la merge-base,
+#   `ultra11y audit <fichiers> --since` puis `ultra11y verify --manual --since` : le moteur ne
+#   garde que les critères que le diff peut affecter (plafonnés à 25). Aucun fichier d'interface
+#   ou aucun critère à arbitrer → aucun appel de modèle.
+# - adjudicate : UN modèle en lecture seule (Read, Glob, Grep ; ni Bash, ni écriture, ni MCP)
+#   tranche ces critères et rend ses verdicts en sortie structurée ; l'arbre de travail est
+#   vérifié intact, puis le moteur les replie (`verify --apply`) et refuse ce qui n'est pas ancré.
+# - publish : commentaires en ligne sur les lignes du diff (une seule fois chacun), un
+#   commentaire de synthèse unique édité en place, et le statut INFORMATIF `a11y/rgaa`.
+#
+# `a11y/rgaa` ne doit JAMAIS être ajouté aux checks requis de la protection de branche : un
+# verdict RGAA arbitré reste un jugement que le moteur peut laisser « à évaluer ». Il vaut
+# `failure` quand un constat atteint la gravité `bloquant` (convention du bot rgaa-review
+# d'iterion), `success` sinon, et `error` — jamais un vert silencieux — quand le diff n'a pas pu
+# être lu, que le moteur a échoué ou que l'arbitrage n'a pas abouti. Relancer : « Re-run jobs ».
+name: ♿ Revue accessibilité
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches:
+      - alpha
+      - "epic/**"
+    paths:
+      - "packages/app/src/**/*.tsx"
+      - "packages/app/src/**/*.jsx"
+      - "packages/app/src/**/*.css"
+      - "packages/app/src/**/*.scss"
+      - "packages/app/src/**/*.html"
+      - ".github/workflows/a11y-review.yaml"
+      - ".github/a11y-review/**"
+      - "scripts/a11y/**"
+
+permissions: {}
+
+concurrency:
+  cancel-in-progress: true
+  group: a11y-review-${{ github.event.pull_request.number }}
+
+env:
+  REVIEW_DIR: packages/app/.ultra11y/review
+
+jobs:
+  static:
+    name: "Accessibilité · Analyse statique du diff"
+    # Ni brouillon, ni fork (pas de secret, pas d'écriture), ni montée de dépendances.
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.event.pull_request.user.login != 'renovate[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      adjudicate: ${{ steps.static.outputs.adjudicate }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Audit and worklist scoped to the diff
+        id: static
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          MODEL_AVAILABLE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+        run: node scripts/a11y/review-engine.mjs static --base-ref "$BASE_REF" --model-available "$MODEL_AVAILABLE"
+      - name: Upload the review directory
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: a11y-review-static
+          path: ${{ env.REVIEW_DIR }}/
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: warn
+
+  adjudicate:
+    name: "Accessibilité · Arbitrage des critères"
+    needs: static
+    if: needs.static.outputs.adjudicate == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Download the review directory
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: a11y-review-static
+          path: ${{ env.REVIEW_DIR }}
+      - name: Build the adjudication prompt
+        id: prompt
+        run: |
+          node scripts/a11y/review-engine.mjs prompt --out "$RUNNER_TEMP/a11y-prompt.md"
+          delimiter="A11Y_PROMPT_$(openssl rand -hex 16)"
+          {
+            echo "text<<$delimiter"
+            cat "$RUNNER_TEMP/a11y-prompt.md"
+            echo "$delimiter"
+            echo "schema=$(node -e 'process.stdout.write(JSON.stringify(JSON.parse(require("node:fs").readFileSync(".github/a11y-review/verdicts.schema.json", "utf8"))))')"
+          } >> "$GITHUB_OUTPUT"
+          { git status --porcelain --untracked-files=all; git diff HEAD; } | sha256sum > "$RUNNER_TEMP/a11y-tree-before"
+      # Read-only: Read, Glob and Grep only; the verdicts come back as structured output, so no
+      # tool can write. The pull request's content is untrusted input — the prompt says so.
+      - name: Adjudicate (read-only model)
+        id: adjudicate
+        continue-on-error: true
+        uses: anthropics/claude-code-action@86d88e619d8e6caf07b5c3944dd14f441c533718 # v1.0.243
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: ${{ steps.prompt.outputs.text }}
+          claude_args: >-
+            --model claude-opus-5
+            --effort high
+            --max-turns 80
+            --permission-mode default
+            --allowedTools "Read,Glob,Grep"
+            --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task,mcp__github_file_ops__commit_files,mcp__github_file_ops__delete_files,mcp__github_comment__update_claude_comment"
+            --json-schema '${{ steps.prompt.outputs.schema }}'
+      - name: Check the working tree is untouched
+        id: tree
+        if: ${{ !cancelled() }}
+        run: |
+          { git status --porcelain --untracked-files=all; git diff HEAD; } | sha256sum > "$RUNNER_TEMP/a11y-tree-after"
+          if ! cmp -s "$RUNNER_TEMP/a11y-tree-before" "$RUNNER_TEMP/a11y-tree-after"; then
+            git status --porcelain --untracked-files=all
+            echo "::error::L'arbitrage a modifié l'arbre de travail alors qu'il est en lecture seule : verdicts écartés."
+            exit 1
+          fi
+      - name: Fold the verdicts
+        id: fold
+        if: ${{ !cancelled() && steps.tree.outcome == 'success' }}
+        env:
+          VERDICTS: ${{ steps.adjudicate.outputs.structured_output }}
+          EXECUTION_FILE: ${{ steps.adjudicate.outputs.execution_file }}
+        run: |
+          if [ -n "$VERDICTS" ]; then printf '%s' "$VERDICTS" > "$RUNNER_TEMP/a11y-verdicts.json"; fi
+          node scripts/a11y/review-engine.mjs fold --verdicts "$RUNNER_TEMP/a11y-verdicts.json" --model claude-opus-5 --execution-file "$EXECUTION_FILE"
+      - name: Upload the adjudicated review
+        if: ${{ !cancelled() && (steps.fold.outcome == 'success' || steps.fold.outcome == 'failure') }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: a11y-review-final
+          path: ${{ env.REVIEW_DIR }}/a11y-review.json
+          include-hidden-files: true
+          retention-days: 7
+
+  publish:
+    name: "Accessibilité · Publication de la revue"
+    needs: [static, adjudicate]
+    if: ${{ !cancelled() && needs.static.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
+    steps:
+      - name: Checkout the review scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          sparse-checkout: scripts/a11y
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: ".nvmrc"
+      - name: Download the static review
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: a11y-review-static
+          path: ${{ runner.temp }}/a11y-static
+      - name: Download the adjudicated review
+        if: needs.adjudicate.result != 'skipped'
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: a11y-review-final
+          path: ${{ runner.temp }}/a11y-final
+      # The adjudicated review when it exists; otherwise the static one, whose « pending »
+      # adjudication (job failed or cancelled) is published as an `error` status.
+      - name: Publish comments and the a11y/rgaa status
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          review="$RUNNER_TEMP/a11y-final/a11y-review.json"
+          [ -f "$review" ] || review="$RUNNER_TEMP/a11y-static/a11y-review.json"
+          node scripts/a11y/publish-review.mjs --review "$review" --repo "$REPOSITORY" --pr "$PR_NUMBER" \
+            --sha "$HEAD_SHA" --run-url "$RUN_URL" --gate-severity bloquant

@@ -1,0 +1,71 @@
+{
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["verdicts"],
+	"properties": {
+		"verdicts": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["criteriaId", "verdict", "justification"],
+				"properties": {
+					"criteriaId": { "type": "string" },
+					"verdict": { "type": "string", "enum": ["C", "NC", "NA", "manual"] },
+					"justification": { "type": "string" },
+					"reason": {
+						"type": "string",
+						"enum": ["needs-rendered-dom", "undecidable"]
+					},
+					"citations": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": ["file", "line"],
+							"properties": {
+								"file": { "type": "string" },
+								"line": { "type": "integer" },
+								"snippet": { "type": "string" }
+							}
+						}
+					},
+					"findings": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": ["file", "line", "message", "normativeRef", "severity"],
+							"properties": {
+								"file": { "type": "string" },
+								"line": { "type": "integer" },
+								"message": { "type": "string" },
+								"normativeRef": { "type": "string" },
+								"severity": {
+									"type": "string",
+									"enum": ["bloquant", "majeur", "mineur"]
+								},
+								"snippet": { "type": "string" }
+							}
+						}
+					},
+					"recommendations": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": ["file", "line", "message"],
+							"properties": {
+								"file": { "type": "string" },
+								"line": { "type": "integer" },
+								"snippet": { "type": "string" },
+								"message": { "type": "string" }
+							}
+						}
+					}
+				}
+			}
+		},
+		"notes": { "type": "string" }
+	}
+}

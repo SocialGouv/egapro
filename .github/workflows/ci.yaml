@@ -353,6 +353,21 @@ jobs:
       - name: Format check app
         run: pnpm --filter app format:check
 
+  a11y-review-scripts-test:
+    # Les scripts de la revue RGAA des PR (a11y-review.yaml) : périmètre, repli des verdicts,
+    # ancrage des commentaires, statut informatif. Sans réseau ni moteur.
+    name: Accessibilité · Scripts de revue test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: ".nvmrc"
+      - name: Run the review scripts tests
+        run: node --test scripts/a11y/
+
   release-scripts-test:
     name: Release · Scripts test
     runs-on: ubuntu-latest

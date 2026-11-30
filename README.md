@@ -191,8 +191,9 @@ Les identifiants (`EGAPRO_PROCONNECT_CLIENT_ID`, `EGAPRO_PROCONNECT_CLIENT_SECRE
 | `sync-docs-to-wiki.yaml` | push `alpha`/`master` sur `docs/**`, manuel | miroir `docs/` → wiki |
 | `ticket-end-date.yaml` | PR closed | estampille « End date » sur le board |
 | `claude-question.yml` | issue labellisée `question` | réponse automatique |
+| `a11y-review.yaml` | PR vers `alpha` / `epic/**` touchant l'interface | revue RGAA du diff : commentaires en ligne, synthèse, statut informatif `a11y/rgaa` |
 
-> L'accessibilité ne tourne pas dans GitHub Actions : dans le dépôt, c'est la revue manuelle `/review gates` (skill `review`, qui lance `review-a11y` sur le diff) ; sur iterion.cloud, configurés là-bas, le bot iterion `rgaa-review` (Inclusion) revoit le diff RGAA de chaque PR (statut informatif, non bloquant ; `/inclusion` pour relancer) et l'audit RGAA complet est le bot `rgaa-audit` (Acci), à la demande seulement (`/acci` en commentaire d'une PR) ; la revue de code des PR passe par le bot Revi d'iterion. Détail : [`docs/accessibilite-ultra11y.md`](docs/accessibilite-ultra11y.md).
+> Accessibilité : dans le dépôt, la revue manuelle `/review gates` (skill `review`, qui lance `review-a11y` sur le diff) ; dans GitHub Actions, `a11y-review.yaml` revoit le diff RGAA de chaque PR (analyse statique, arbitrage en lecture seule des seuls critères que le diff peut affecter, aucun appel de modèle sans fichier d'interface ; statut `a11y/rgaa` informatif, jamais requis ; « Re-run jobs » pour relancer) ; sur iterion.cloud, l'audit RGAA complet est le bot `rgaa-audit` (Acci), à la demande seulement (`/acci` en commentaire d'une PR) ; la revue de code des PR passe par le bot Revi d'iterion. Détail : [`docs/accessibilite-ultra11y.md`](docs/accessibilite-ultra11y.md).
 
 ## Sécurisation de l'API SUIT (via passerelle APISIX)
 
@@ -297,14 +298,14 @@ Ce qui reste propre à chaque développeur (config utilisateur, plugins perso, m
 | **git pre-commit** (`lefthook.yml`, installe par `pnpm install`) | chaque commit | `biome check --write`, `check-patterns.sh --staged`, audit statique ultra11y |
 | **git pre-push** | chaque push | typecheck |
 | **`pnpm verify`** | avant de declarer une tache terminee | patterns, a11y, lint, format, typecheck, tests |
-| **CI** | chaque push / PR | les memes (hors a11y), plus e2e |
-| **iterion** (iterion.cloud) | chaque PR, `/inclusion` ou `/acci` sur une PR | revue RGAA du diff par le bot `rgaa-review` (Inclusion, informatif) ; revue de PR par le bot Revi ; audit RGAA complet a la demande par le bot `rgaa-audit` (Acci) |
+| **CI** | chaque push / PR | les memes (hors a11y), plus e2e ; revue RGAA du diff de chaque PR (`a11y-review.yaml`, statut informatif `a11y/rgaa`) |
+| **iterion** (iterion.cloud) | chaque PR, `/acci` sur une PR | revue de PR par le bot Revi ; audit RGAA complet a la demande par le bot `rgaa-audit` (Acci) |
 
 `scripts/quality/check-patterns.sh` porte les interdits mecaniques sur les lignes ajoutees : suppressions de lint, `: any`, `process.env`, `../../`, `dangerouslySetInnerHTML`, `style={}`, `<svg>`, `<img>`, couleurs en dur et `@media` en SCSS, `zod` dans un routeur ou un composant, helpers `domain` re-inlines, composant sur mesure dans `src/app/`. `--self-test` verifie chaque regle.
 
 ### Accessibilite
 
-ultra11y est le dispositif unique, a chaque etage : devDependency (moteur, pre-commit, `pnpm verify`), skills `review-a11y` et `ultra11y` lus depuis la devDependency par les trois outils (symlinks dans `.agents/skills/`), gate commit / push / PR cote agent (hook Claude Code dans `.claude/settings.json`, plugin OpenCode dans `opencode.json`, tous deux charges depuis la devDependency ; Codex : `ultra11y install --codex`, portee utilisateur), revue manuelle par `/review gates` (qui lance `review-a11y`), revue RGAA du diff de chaque PR par le bot iterion `rgaa-review` (Inclusion) sur iterion.cloud, audit RGAA complet a la demande par le bot iterion `rgaa-audit` (Acci) via `/acci` sur une PR, revue de PR par le bot iterion Revi ; rien ne tourne dans GitHub Actions. Detail : [`docs/accessibilite-ultra11y.md`](docs/accessibilite-ultra11y.md).
+ultra11y est le dispositif unique, a chaque etage : devDependency (moteur, pre-commit, `pnpm verify`), skills `review-a11y` et `ultra11y` lus depuis la devDependency par les trois outils (symlinks dans `.agents/skills/`), gate commit / push / PR cote agent (hook Claude Code dans `.claude/settings.json`, plugin OpenCode dans `opencode.json`, tous deux charges depuis la devDependency ; Codex : `ultra11y install --codex`, portee utilisateur), revue manuelle par `/review gates` (qui lance `review-a11y`), revue RGAA du diff de chaque PR par le workflow `a11y-review.yaml` (statut informatif `a11y/rgaa`), audit RGAA complet a la demande par le bot iterion `rgaa-audit` (Acci) via `/acci` sur une PR, revue de PR par le bot iterion Revi. Detail : [`docs/accessibilite-ultra11y.md`](docs/accessibilite-ultra11y.md).
 
 > Hooks git : rien a installer a la main. `lefthook` est une devDependency (binaire precompile par plateforme, comme husky), et `pnpm install` pose les hooks ; un `core.hooksPath` local qui pointe vers un repertoire disparu est retire automatiquement.
 
