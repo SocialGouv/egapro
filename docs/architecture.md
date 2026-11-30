@@ -734,7 +734,7 @@ flowchart TD
 
 **Propriétés** : idempotent (`anonymized_at IS NULL`), compteurs seuls sur stdout (jamais un e-mail ni un identifiant), `EGAPRO_USER_CLEANUP_DRY_RUN=true` pour compter sans modifier, auto-audit hors transaction (`system.user_cleanup`, `metadata = { anonymizedAccounts, retentionYears, cutoff, dryRun }`), échec écrit `USER_CLEANUP_FAILED` et sort en code non nul.
 
-**Embarquement** : le script est dans la liste `esbuild` du builder **et** dans les `COPY` du runner — le CronJob le trouve dans l'image. `declaration-cleanup` reste le contre-exemple, corrigé par #4773.
+**Embarquement** : les scripts de purge sont dans la liste `esbuild` du builder **et** dans les `COPY` du runner — les CronJobs les trouvent dans l'image.
 
 ---
 
