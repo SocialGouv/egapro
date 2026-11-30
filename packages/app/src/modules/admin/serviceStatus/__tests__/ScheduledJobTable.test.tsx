@@ -6,6 +6,11 @@ import { formatShortDateTime } from "~/modules/domain";
 import { ScheduledJobTable } from "../ScheduledJobTable";
 import { scheduledJob } from "./fixtures";
 
+const tableHeaders = (table: HTMLElement): string[] =>
+	within(table)
+		.getAllByRole("columnheader")
+		.map((header) => header.querySelector("span")?.textContent ?? "");
+
 describe("ScheduledJobTable", () => {
 	it("renders a captioned table with the job columns", () => {
 		render(<ScheduledJobTable jobs={[]} />);
@@ -15,7 +20,7 @@ describe("ScheduledJobTable", () => {
 		});
 		const headers = within(table).getAllByRole("columnheader");
 
-		expect(headers.map((header) => header.textContent)).toEqual([
+		expect(tableHeaders(table)).toEqual([
 			"Traitement",
 			"Criticité",
 			"État",
@@ -46,6 +51,14 @@ describe("ScheduledJobTable", () => {
 			).toBeInTheDocument();
 		}
 		expect(screen.getByText("Import GIP-MDS")).toBeInTheDocument();
+	});
+
+	it("tells how often the job is checked", () => {
+		render(
+			<ScheduledJobTable jobs={[scheduledJob({ intervalSeconds: 60 })]} />,
+		);
+
+		expect(screen.getByText(/Contrôlé toutes les 1 min/)).toBeInTheDocument();
 	});
 
 	it("labels a late job as such and keeps its error message", () => {

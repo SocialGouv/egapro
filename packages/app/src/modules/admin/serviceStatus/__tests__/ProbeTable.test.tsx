@@ -4,6 +4,11 @@ import { describe, expect, it } from "vitest";
 import { ProbeTable } from "../ProbeTable";
 import { NOW, serviceProbe } from "./fixtures";
 
+const tableHeaders = (table: HTMLElement): string[] =>
+	within(table)
+		.getAllByRole("columnheader")
+		.map((header) => header.querySelector("span")?.textContent ?? "");
+
 describe("ProbeTable", () => {
 	it("renders a captioned table with column headers", () => {
 		render(<ProbeTable probes={[]} referenceTime={NOW} />);
@@ -13,7 +18,7 @@ describe("ProbeTable", () => {
 		});
 		const headers = within(table).getAllByRole("columnheader");
 
-		expect(headers.map((header) => header.textContent)).toEqual([
+		expect(tableHeaders(table)).toEqual([
 			"Service",
 			"Criticité",
 			"État",
@@ -51,6 +56,25 @@ describe("ProbeTable", () => {
 
 		expect(screen.getByText("Inconnu")).toBeInTheDocument();
 		expect(screen.queryByText("Opérationnel")).not.toBeInTheDocument();
+	});
+
+	it("explains a column with a help tooltip", () => {
+		render(<ProbeTable probes={[]} referenceTime={NOW} />);
+
+		expect(
+			screen.getByRole("tooltip", { name: /Temps de réponse/ }),
+		).toBeInTheDocument();
+	});
+
+	it("tells how often the probe is checked", () => {
+		render(
+			<ProbeTable
+				probes={[serviceProbe({ intervalSeconds: 900 })]}
+				referenceTime={NOW}
+			/>,
+		);
+
+		expect(screen.getByText(/Relevé toutes les 15 min/)).toBeInTheDocument();
 	});
 
 	it("names an empty inventory instead of rendering an empty table body", () => {
