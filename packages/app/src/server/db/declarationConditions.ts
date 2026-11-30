@@ -14,12 +14,13 @@ import {
 
 import {
 	DEMARCHE_LIFECYCLE_STATUSES,
+	type DeclarationFsmStatus,
 	type DemarcheLifecycleStatus,
 	TRANSMISSION_EVENT_TYPES,
 	type TransmissionEventType,
 } from "~/modules/domain";
 import type { DB } from "./index";
-import { declarationStatusHistory, declarations } from "./schema";
+import { companies, declarationStatusHistory, declarations } from "./schema";
 
 type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
 type DbOrTx = DB | Tx;
@@ -46,6 +47,14 @@ export function complianceProcessCompletedCondition() {
 /** Drizzle condition mirroring `isCancelled` (negated): the declaration is not cancelled. */
 export function notCancelledCondition() {
 	return isNull(declarations.cancelledAt);
+}
+
+// SQL mirror of `resolveCseAnswerForYear`: a submitted year's snapshot wins over
+// the live company value, which is why `companies` must be joined.
+export function cseAnswerForYear(): SQL<boolean | null> {
+	return sql<
+		boolean | null
+	>`coalesce(${declarations.hasCse}, ${companies.hasCse})`;
 }
 
 // postgres.js hands raw SQL timestamps back as strings: the column type metadata is lost in a subquery or a CASE.
@@ -233,14 +242,15 @@ export type CurrentDeclarationForWrite = {
 	draftUpdatedAt: Date | null;
 };
 
-export async function resolveCurrentDeclarationForWrite(
+async function resolveCurrentDeclarationRow(
 	db: DbOrTx,
 	siren: string,
 	year: number,
-): Promise<CurrentDeclarationForWrite | null> {
+) {
 	const rows = await db
 		.select({
 			id: declarations.id,
+			hasCse: declarations.hasCse,
 			status: declarations.status,
 			draft: declarations.draft,
 			draftUpdatedAt: declarations.draftUpdatedAt,
@@ -257,8 +267,39 @@ export async function resolveCurrentDeclarationId(
 	siren: string,
 	year: number,
 ): Promise<string | null> {
-	const row = await resolveCurrentDeclarationForWrite(db, siren, year);
+	const row = await resolveCurrentDeclarationRow(db, siren, year);
 	return row?.id ?? null;
+}
+
+/**
+ * The CSE facts of the year's current declaration, for readers that must not
+ * create a draft: the per-year answer beats the live company one, and the
+ * completed démarche is what freezes it.
+ *
+ * Resolved through the same row as `resolveCurrentDeclarationId`, so a guard
+ * and the mutation it duplicates can never disagree about which year they read.
+ */
+export async function resolveCurrentDeclarationCseState(
+	db: DbOrTx,
+	siren: string,
+	year: number,
+): Promise<{ hasCse: boolean | null; status: DeclarationFsmStatus } | null> {
+	const row = await resolveCurrentDeclarationRow(db, siren, year);
+	if (!row) return null;
+	return { hasCse: row.hasCse, status: row.status };
+}
+
+/**
+ * Le brouillon étagé que `/api/upload` lit et écrit, résolu par la même ligne
+ * que `resolveCurrentDeclarationId` : le garde de verrou et l'écriture qu'il
+ * protège ne peuvent pas désigner deux déclarations différentes.
+ */
+export async function resolveCurrentDeclarationForWrite(
+	db: DbOrTx,
+	siren: string,
+	year: number,
+): Promise<CurrentDeclarationForWrite | null> {
+	return resolveCurrentDeclarationRow(db, siren, year);
 }
 
 export type ExportDeclarationResolution = {

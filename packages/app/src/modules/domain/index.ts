@@ -128,7 +128,9 @@ export type {
 export {
 	isComplianceProcessRequired,
 	isComplianceProcessRevisionRequired,
+	isCseAnswerLocked,
 	isCseOpinionRequired,
+	resolveCseAnswerForYear,
 	resolveCseReconciliation,
 } from "./shared/declarationFlags";
 // Declaration edit lock constants
@@ -418,12 +420,14 @@ export {
 	computeRepresentationVerdict,
 	deriveExecutivesNotComputableReason,
 	getRepresentationCampaignYear,
+	getRepresentationReferenceYear,
 	getRepresentationTarget,
 	getRepresentationThresholdNotice,
 	isPresumedSubjectToRepresentation,
 	isRepresentationDeclarationSubmitted,
 	isRepresentationNotSubject,
 	isRepresentationPublicationRequired,
+	PUBLIC_REPRESENTATION_RECENT_CAMPAIGN_YEARS,
 	REPRESENTATION_CAMPAIGN_YEAR_OFFSET,
 	REPRESENTATION_OBLIGATION_FROM_CAMPAIGN_YEAR,
 	REPRESENTATION_SUBJECTION_WINDOW_YEARS,
@@ -432,6 +436,11 @@ export {
 	REPRESENTATION_TARGET_RAISED,
 	REPRESENTATION_TARGET_RAISED_FROM_CAMPAIGN_YEAR,
 } from "./shared/representation";
+// Retention windows announced by the privacy policy (page + purge scripts)
+export {
+	DECLARATION_RETENTION_YEARS,
+	USER_ACCOUNT_INACTIVITY_RETENTION_YEARS,
+} from "./shared/retention";
 // SIREN utilities
 export {
 	extractSiren,
