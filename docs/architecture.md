@@ -843,7 +843,7 @@ Activé via `data-fr-scheme="system"` sur `<html>`. Cookie `fr-theme` lu par un 
 
 ### 11.5 RGAA 4.1.2 / WCAG 2.2 AA
 
-Toute l'accessibilité passe par **ultra11y**, en deux surfaces : le skill `review-a11y`, lancé par `/review gates` sur le code sous changement (après l'audit statique du pre-commit et de `pnpm verify`), et iterion (iterion.cloud), hors GitHub Actions — le bot `rgaa-audit` (Acci) audite et adjuge la grille RGAA complète chaque lundi et à la demande sur une PR (`/acci`), et le bot Revi revoit les PR. Lighthouse rapporte un score d'accessibilité en avertissement, ce n'est pas une gate. Aucun système a11y parallèle. Règle canonique : `AGENTS.md` § Accessibilité, et `.agents/skills/review/references/a11y.md` pour la revue.
+Toute l'accessibilité passe par **ultra11y**, en trois surfaces : le skill `review-a11y`, lancé par `/review gates` sur le code sous changement (après l'audit statique du pre-commit et de `pnpm verify`), le workflow GitHub Actions `a11y-review.yaml`, qui revoit le diff RGAA de chaque PR (analyse statique seule ; les critères de jugement que le diff peut affecter restent « à évaluer » pour le relecteur ; statut informatif `a11y/rgaa`, non bloquant), et iterion (iterion.cloud) — le bot `rgaa-audit` (Acci) audite et adjuge la grille RGAA complète à la demande seulement (`/acci` sur une PR), et le bot Revi revoit les PR. Lighthouse rapporte un score d'accessibilité en avertissement, ce n'est pas une gate. Aucun système a11y parallèle. Règle canonique : `AGENTS.md` § Accessibilité, et `.agents/skills/review/references/a11y.md` pour la revue.
 
 ---
 
@@ -895,7 +895,7 @@ Les tableaux de bord Grafana, la conservation de ces lignes et le canal Mattermo
 |---|---|---|---|
 | Unit | Vitest | `src/modules/**/__tests__/` | ≥ 75% global, **100%** sur `domain/` |
 | E2E | Playwright | `packages/app/src/e2e/` | Au moins une E2E par `page.tsx` |
-| RGAA / a11y | ultra11y · bot iterion `rgaa-audit` | `pnpm --filter app test:a11y` · `src/e2e/a11y/` · iterion.cloud | Audit statique **bloquant** (`fail-on: blocking`) au pre-commit et dans `pnpm verify` ; audit complet par Acci (lundi, `/acci`), non bloquant |
+| RGAA / a11y | ultra11y · `a11y-review.yaml` · bot iterion `rgaa-audit` | `pnpm --filter app test:a11y` · `src/e2e/a11y/` · GitHub Actions · iterion.cloud | Audit statique **bloquant** (`fail-on: blocking`) au pre-commit et dans `pnpm verify` ; revue du diff de chaque PR (`a11y/rgaa`) et audit complet à la demande par Acci (`/acci`), non bloquants |
 | Intégration BDD | Vitest + Docker | `*.integration.test.ts` | Obligatoire pour code touchant `audit.action_log` ou les scripts de purge (audit, déclarations) |
 
 ### 13.1 Mocks centralisés
@@ -930,7 +930,6 @@ pnpm test:integration  # Tests intégration BDD (nécessite Docker)
 | `preproduction.yaml` | push branche `beta` | Déploiement preprod |
 | `production.yaml` | push tag | Déploiement prod |
 | `release.yml` | manuel | semantic-release (versionnement automatique) |
-| `claude-question.yml` | issue/PR labels | Intégration IA (questions) |
 
 ### 14.2 Kontinuous (déploiement Kubernetes)
 

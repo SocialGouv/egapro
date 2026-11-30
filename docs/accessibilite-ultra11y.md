@@ -7,28 +7,85 @@
 
 ---
 
-### 2. L'analyse : la revue dans le dépôt, l'audit complet sur iterion
+### 2. L'analyse : la revue dans le dépôt, la revue de chaque PR dans GitHub Actions, l'audit complet sur iterion
 
-Aucun workflow GitHub Actions ne fait d'accessibilité. Deux surfaces, et seulement deux :
+Trois surfaces, et seulement trois :
 
 - **dans le dépôt, la revue manuelle** : le skill `review`
   ([`/review gates`](../.agents/skills/review/SKILL.md)) lance, à chaque revue (modes gates et pr),
   quel que soit le diff, le skill vendoré **`review-a11y`** (passage statique sur le diff, puis rendu des
   pages touchées quand une URL existe) et range ses constats RGAA dans son rapport, en français
   ([`a11y.md`](../.agents/skills/review/references/a11y.md)) ;
-- **hors du dépôt, l'audit RGAA complet** est le bot **`rgaa-audit`** (Acci) — doc :
+- **dans GitHub Actions, la revue RGAA de chaque PR** : le workflow
+  [`a11y-review.yaml`](../.github/workflows/a11y-review.yaml) (« ♿ Revue accessibilité »). Il
+  tourne sur chaque PR vers `alpha` ou une branche `epic/**` (ouverture, push, réouverture,
+  sortie de brouillon) qui touche un fichier d'interface de `packages/app/src` ; ni brouillon, ni
+  fork, ni Dependabot / Renovate. Il ne revoit **que le diff** : les fichiers d'interface modifiés
+  depuis la merge-base (`tsx`, `jsx`, `html`, `css`, `scss` ; tests, specs, e2e, stories et mocks
+  exclus). **Analyse statique seule : aucun modèle, aucun secret.** Deux jobs :
+  1. **analyse statique** : la devDependency ultra11y (≥ 9.7.0, SocialGouv/ultra11y#240)
+     lance `audit <fichiers modifiés> --since <merge-base> --graph --jsx --standard rgaa`, puis
+     `verify --manual --since <merge-base>`, qui ne garde que les constats et les critères que le
+     changement peut affecter. Les critères qu'aucune règle statique ne tranche restent « à
+     évaluer » par un humain, séparés en deux listes : ceux qu'une relecture du code suffit à
+     trancher, et ceux qui demandent une page rendue ;
+  2. **publication** (`scripts/a11y/publish-review.mjs`) : des commentaires de revue en ligne
+     (critère RGAA, gravité, remédiation) **seulement sur les lignes du diff**, chacun une seule
+     fois d'un push à l'autre ; **un** commentaire de synthèse en français, édité en place
+     (constats par gravité, critères « à évaluer », constats hors diff, lien vers l'exécution) ;
+     et le statut de commit **informatif** `a11y/rgaa`. Une PR sans rien à relire ne reçoit que
+     le statut. Pour les critères « à évaluer », la synthèse renvoie à **`/review gates`** en
+     local (skill `review-a11y` sur le diff) ou à **`/acci`** sur la PR (audit complet d'iterion,
+     à la demande).
+
+  **`a11y/rgaa` n'est pas, et ne doit jamais devenir, un check requis** : les critères de jugement
+  restent « à évaluer » et l'analyse statique ne les tranche pas. Il vaut `failure` quand un constat
+  atteint la gravité `bloquant` (la convention `gate_severity` du bot iterion), `success` sinon,
+  et `error` — jamais un vert silencieux — quand le diff n'a pas pu être lu, que le moteur a
+  échoué ou que la publication est incomplète. **Relancer la
+  revue** : « Re-run jobs » sur l'exécution du workflow (un nouveau push la relance aussi et
+  annule le passage en cours).
+
+  Les scripts (`scripts/a11y/`) sont testés sans réseau ni moteur par `node --test scripts/a11y/*.test.mjs`
+  (job CI « Accessibilité · Scripts de revue test », étape `a11y-review` de `pnpm verify`). En
+  local, à la racine, `--dry-run` imprime les appels d'API au lieu de les envoyer :
+
+  ```bash
+  node scripts/a11y/review-engine.mjs static --base-ref alpha   # ou --base-rev <commit>
+  node scripts/a11y/publish-review.mjs --review packages/app/.ultra11y/review/a11y-review.json \
+    --repo SocialGouv/egapro --pr <n> --dry-run --local-diff <merge-base>
+  ```
+- **hors du dépôt, l'audit RGAA complet** est le bot **`rgaa-audit`** (Acci) d'iterion — doc :
   [`bots/rgaa-audit/README.md`](https://github.com/SocialGouv/iterion/blob/main/bots/rgaa-audit/README.md).
-  Configuré sur [iterion.cloud](https://iterion.cloud), rien dans le dépôt : il tourne **chaque
-  lundi à 05:00 UTC** sur `alpha`, et à la demande sur une PR par la commande **`/acci`** en
-  commentaire. Audit statique, rejeu du registre, adjudication par des agents en
+  Configuré sur [iterion.cloud](https://iterion.cloud), rien dans le dépôt : il ne tourne plus
+  qu'**à la demande**, par la commande **`/acci`** en commentaire d'une PR (ou un lancement
+  depuis le studio). Audit statique, rejeu du registre, adjudication par des agents en
   lecture seule, second lecteur, rapport daté. Variables du binding :
   `workspace_dir=${PROJECT_DIR}/packages/app`, `scope_globs=src/**`, `rendered=off`,
   `undecidable_path=.ultra11y/undecidable.json`, `html_report=true`. Consultatif : il mesure et
   publie, il ne bloque pas.
 
-La revue de code générale des PR passe, elle, par le bot iterion **Revi**.
+**Pourquoi l'audit complet n'est plus planifié.** Les deux plannings d'Acci (chaque lundi à 05:00 UTC,
+et le 1er du mois) sont en pause sur iterion.cloud : un audit complet adjuge environ 85 critères
+par un modèle et coûte cher, alors que revoir seulement ce qu'une PR change coûte moins et sert
+davantage. La revue GitHub Actions couvre chaque PR ; Acci reste pour un état complet de la grille.
 
-**Le bot lit le dépôt depuis `packages/app`** (`workspace_dir`) : `scope_globs=src/**`, le
+**Pourquoi la revue des PR n'appelle aucun modèle.** L'équipe n'utilise plus de modèle dans la CI
+(le secret qui l'authentifiait est révoqué) : la revue RGAA des PR s'arrête à ce que le moteur
+établit seul, et les critères de jugement reviennent au relecteur humain, outillé par
+`/review gates` en local ou `/acci` à la demande.
+
+**Pourquoi l'accessibilité revient dans GitHub Actions.** #4899 (PR #5292) l'en avait sortie : les
+workflows d'alors rejouaient un audit sans arbitrage, ou épinglaient une Action retirée. Le
+product owner a décidé d'avoir une revue RGAA sur chaque PR, dans le dépôt, sans dépendre
+d'iterion : c'est la forme du bot iterion `rgaa-review` (commentaires, synthèse, statut), bornée
+au diff et réduite à son analyse statique, sur la devDependency elle-même (pas de second pin à
+tenir).
+
+La revue de code générale des PR passe, elle, par le bot iterion **Revi** (la revue RGAA ne la
+remplace pas).
+
+**Acci lit le dépôt depuis `packages/app`** (`workspace_dir`) : `scope_globs=src/**`, le
 registre (`.ultra11y/verdicts/rgaa.json`, défaut du bot) et `.ultra11yrc.json` s'y résolvent là
 où ils vivent ; `undecidable_path` nomme le fichier du dépôt (le défaut du bot est
 `undecidable-rgaa.json`).
@@ -37,12 +94,14 @@ où ils vivent ; `undecidable_path` nomme le fichier du dépôt (le défaut du b
 sous un état unique. Les écrans du tunnel sont derrière ProConnect et gardés par la machine à
 états : ce balayage obtiendrait une redirection et, correctement, refuserait de l'enregistrer.
 Seule la suite Playwright `src/e2e/a11y/` sait les ouvrir, en épinglant l'état que chaque écran
-exige (`pnpm --filter app test:e2e:a11y`, en local).
+exige (`pnpm --filter app test:e2e:a11y`, en local). La revue des PR ne rend aucune page non plus :
+les critères qui exigent un rendu y restent « à évaluer ».
 
 **Ce qui bloque encore, et où.** L'audit statique de tout `src` (`ultra11y audit src --jsx --graph
 --standard rgaa --lang fr --fail-on blocking`) tourne au pre-commit et dans `pnpm verify`, sans
-modèle. Plus rien ne le rejoue côté GitHub : un commit poussé avec `--no-verify` n'est rattrapé
-que par l'audit Acci suivant.
+modèle. Côté GitHub, rien ne bloque : un commit poussé avec `--no-verify` n'est rattrapé que par
+la revue RGAA de la PR (sur les fichiers qu'elle change, statut informatif), ou par un `/acci`
+lancé à la main.
 
 **En local**, depuis `packages/app` : `pnpm exec ultra11y audit …` (voir « En local, la même
 chose sans CI ») ou le skill `review-a11y` seul (`.agents/skills/review-a11y/SKILL.md`, symlink
@@ -51,9 +110,9 @@ vers la devDependency) : `audit --since origin/alpha`, puis `affected` et `scan 
 
 **Ce qu'il a remplacé.** L'Action `SocialGouv/ultra11y`, retirée en 6.0.0 (SocialGouv/ultra11y#165),
 puis, pendant #4899, deux workflows (`a11y.yaml` : gate statique, balayage Playwright, bot
-installé par `ITERION_VERSION` ; `a11y-review.yaml` : `review-a11y` sans modèle et commentaire
-par critère RGAA). Ils sont retirés : iterion héberge le bot, épingle son moteur et tient le
-planning.
+installé par `ITERION_VERSION` ; un premier `a11y-review.yaml` : `review-a11y` sans modèle et
+commentaire par critère RGAA), retirés par #5292. L'actuel `a11y-review.yaml` n'en reprend que le
+nom : il ne lit que le diff et laisse à un humain ce que le moteur ne tranche pas.
 
 ### Le registre de verdicts, et pourquoi il est revenu
 
@@ -386,18 +445,18 @@ Deux versions, deux surfaces, et elles ne bougent pas ensemble :
 
 | Version | Où | Ce qu'elle porte |
 |---|---|---|
-| devDependency `ultra11y` (**9.6.6**) | `packages/app/package.json` | pre-commit, `pnpm verify`, le plugin Playwright de `src/e2e/a11y/`, les skills, le hook et le plugin des agents |
-| moteur du bot `rgaa-audit` | iterion.cloud (pin du bot) | l'audit Acci ; iterion le monte avec ses releases |
+| devDependency `ultra11y` (**9.7.1**) | `packages/app/package.json` | pre-commit, `pnpm verify`, la revue RGAA des PR (`a11y-review.yaml`, ≥ 9.7.0), le plugin Playwright de `src/e2e/a11y/`, les skills, le hook et le plugin des agents |
+| moteur du bot `rgaa-audit` | iterion.cloud | l'audit Acci ; iterion le monte avec ses releases |
 
 ```bash
 # devDependency — version EXACTE, pas de ^
 pnpm --filter app add -D ultra11y@<version>
-# bot : la version du moteur qu'une release d'iterion épingle
+# bot Acci : la version du moteur qu'une release d'iterion épingle
 gh api "repos/SocialGouv/iterion/contents/bots/rgaa-audit/ultra11y.pin?ref=<tag>" --jq .content | base64 -d
 ```
 
-Le registre de verdicts est écrit et rejoué par les deux : tant que le pin du bot diffère de la
-devDependency, les entrées dont l'évidence a changé de forme sont abandonnées comme périmées,
+Le registre de verdicts est écrit et rejoué par la devDependency et par Acci : tant que le pin du
+bot diffère de la devDependency, les entrées dont l'évidence a changé de forme sont abandonnées comme périmées,
 donc ré-adjugées et repayées.
 
 **La montée 5.58.1 → 9.6.6 (#4899).** Ce qui a disparu en route, et ce qui le remplace :
@@ -412,8 +471,8 @@ donc ré-adjugées et repayées.
   `ultra11y/playwright`, toujours là.
 
 Le premier rejeu du registre en 9.6.6 abandonne une partie des entrées comme périmées
-(l'évidence d'un critère a changé de forme entre les versions) : l'audit Acci suivant les
-ré-adjuge, et le registre qu'il écrit est à commiter après relecture.
+(l'évidence d'un critère a changé de forme entre les versions) : le prochain audit Acci (lancé
+par `/acci`) les ré-adjuge, et le registre qu'il écrit est à commiter après relecture.
 
 L'ancien contrôle de cohérence (`scripts/a11y/check-ultra11y-version.sh`, job
 `a11y-version-coherence` de `ci.yaml`) tenait les `uses:` de l'Action égaux à la devDependency ;
