@@ -247,6 +247,7 @@ describe("DraftLoadingGate", () => {
 				isClosedDemarche={false}
 				jointEvaluationDeadline={new Date("2026-05-01")}
 				jointEvaluationRound={1}
+				writable
 			/>,
 		);
 		expect(container).toBeTruthy();
