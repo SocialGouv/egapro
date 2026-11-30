@@ -41,9 +41,11 @@ Gestionnaire de paquets : **pnpm workspaces** (`pnpm@10`).
 |---|---|---|
 | `/analyze [<issue#>]` | une feature, une task ou un bug à spécifier | spec validée par l'utilisateur, postée sur l'issue (epic + sous-issues, ou commentaire d'analyse) |
 | `/implement <issue#>` | une issue analysée | worktree, code + tests, `pnpm verify`, `/review gates`, E2E, PR draft |
-| `/review [gates]` · `/review <PR#>` | avant de déclarer une tâche terminée · une PR a des commentaires | gates qualité sur le diff · traitement des threads non résolus |
+| `/review [gates]` · `/review <PR#>` · `/review verdict <PR#>` | avant de déclarer une tâche terminée · ma PR a des commentaires · relire la PR d'un autre | gates qualité sur le diff · traitement des threads non résolus · revue complète publiée sur GitHub (approve / request changes / comment) — un `/review <PR#>` seul choisit pr ou verdict selon l'auteur de la PR |
 
-Les skills vivent dans `.agents/skills/<nom>/`, l'emplacement standard lu par Codex et OpenCode ; Claude Code y accède par le symlink `.claude/skills` ; chacun charge ses références à la demande. `review-a11y` et `ultra11y` y sont aussi, en symlinks vers la devDependency (lancer `pnpm install` s'ils sont introuvables). Pas d'orchestrateur en tâche de fond : pour paralléliser un epic, ouvre une session par sous-ticket. Sous-agents : seulement sur demande explicite, `--subagents` ([`subagents.md`](./.agents/skills/review/references/subagents.md) : checklists de revue et exploration du code, jamais l'écriture).
+Une demande en langage naturel de revoir une PR ou les changements en cours, ou de traiter des retours de revue (« review ça », « relis la PR 5323 », « réponds aux commentaires »), passe par `/review` avec le même routage que la commande, jamais par une revue improvisée ni par un skill de revue générique (seule une demande limitée à l'accessibilité va directement à `review-a11y`).
+
+Les skills vivent dans `.agents/skills/<nom>/`, l'emplacement standard lu par Codex et OpenCode ; Claude Code y accède par le symlink `.claude/skills` ; chacun charge ses références à la demande. `review-a11y` et `ultra11y` y sont aussi, en symlinks vers la devDependency (`bash scripts/a11y/ensure-ultra11y.sh` les réinstalle s'ils sont absents ou d'une autre version que celle épinglée). Pas d'orchestrateur en tâche de fond : pour paralléliser un epic, ouvre une session par sous-ticket. Sous-agents : seulement sur demande explicite, `--subagents` ([`subagents.md`](./.agents/skills/review/references/subagents.md) : checklists de revue et exploration du code, jamais l'écriture).
 
 En début de session sur une branche (hors `alpha`) qui a une PR ouverte : si elle porte des threads de revue non résolus, signale-le et propose `/review <PR#>`.
 
@@ -116,7 +118,7 @@ egapro est une plateforme de l'État : exigence first-class, au même titre que 
 
 ## Commits
 
-**Ne jamais créer de commit git sauf demande explicite de l'utilisateur.** Exception : le skill `/implement` (et `/review <PR#>` pour ses corrections) commit et push sans redemander — l'invoquer est la permission explicite.
+**Ne jamais créer de commit git sauf demande explicite de l'utilisateur.** Exception : le skill `/implement` (et `/review <PR#>` pour ses corrections) commit et push sans redemander — l'invoquer est la permission explicite. `/review verdict` publie la review GitHub sans redemander (l'invoquer est la permission), et ne commite jamais.
 
 Dans tous les cas : commits **signés** (jamais `--no-gpg-sign` ni `-c commit.gpgsign=false`), jamais `--no-verify`, pas de force-push sans accord explicite, aucun secret commité.
 
