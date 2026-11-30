@@ -29,7 +29,7 @@ Trois surfaces, et seulement trois :
      affecter (25 au plus ; le reste reste « à évaluer » et la synthèse le nomme). **Une PR sans
      fichier d'interface, ou sans critère à arbitrer, ne coûte aucun appel de modèle** ;
   2. **arbitrage**, seulement s'il reste des critères et que le secret `CLAUDE_CODE_OAUTH_TOKEN`
-     est disponible : un seul modèle (`claude-opus-5` via `claude-code-action`, 80 tours au plus)
+     est disponible : un seul modèle (`claude-opus-5-5` via `claude-code-action`, 80 tours au plus)
      tranche ces critères en **lecture seule** — outils `Read`, `Glob`, `Grep`, rien d'autre (ni
      shell, ni écriture, ni web, ni MCP) ; ses verdicts reviennent en sortie structurée, le contenu
      de la PR lui est présenté comme non fiable (injection de prompt), et le job échoue si l'arbre
