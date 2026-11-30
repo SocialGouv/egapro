@@ -7,6 +7,7 @@ import { api } from "~/trpc/react";
 import { IncidentList } from "./IncidentList";
 import { ProbeTable } from "./ProbeTable";
 import { ScheduledJobTable } from "./ScheduledJobTable";
+import { ServiceStatusLegend } from "./ServiceStatusLegend";
 import { ServiceStatusSummary } from "./ServiceStatusSummary";
 
 const REFRESH_INTERVAL_MS = 30_000;
@@ -20,6 +21,7 @@ export function ServiceStatusPage() {
 	return (
 		<>
 			<h1 className="fr-h1">État des services</h1>
+			<ServiceStatusLegend />
 			{isLoading && <p role="status">Chargement de l'état des services…</p>}
 			{error && !isLoading && (
 				<div className="fr-alert fr-alert--error" role="alert">

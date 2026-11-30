@@ -96,6 +96,38 @@ describe("ServiceStatusPage", () => {
 		).toBeInTheDocument();
 	});
 
+	it("explains how to read the screen and what each state means", () => {
+		overviewUseQueryMock.mockReturnValue(useQueryResult());
+
+		render(<ServiceStatusPage />);
+
+		expect(
+			screen.getByRole("heading", {
+				level: 2,
+				name: "Comment lire cet écran",
+			}),
+		).toBeInTheDocument();
+		expect(
+			screen.getByText("La cible ne répond pas ou répond en erreur."),
+		).toBeInTheDocument();
+		expect(screen.getByText(/Aucune relève récente/)).toBeInTheDocument();
+	});
+
+	it("explains how the supervision works behind a collapsed help toggle", () => {
+		overviewUseQueryMock.mockReturnValue(useQueryResult());
+
+		render(<ServiceStatusPage />);
+
+		const toggle = screen.getByRole("button", {
+			name: "Comment fonctionne la supervision ?",
+		});
+		expect(toggle).toHaveAttribute("aria-expanded", "false");
+		expect(toggle).toHaveAttribute("aria-controls", "service-status-help");
+		expect(
+			screen.getByText(/toutes les minutes pour les services internes/),
+		).toBeInTheDocument();
+	});
+
 	it("shows the Grafana link only when it is configured", () => {
 		overviewUseQueryMock.mockReturnValue(useQueryResult());
 		const { rerender } = render(<ServiceStatusPage />);

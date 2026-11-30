@@ -26,6 +26,10 @@ export function ServiceStatusSummary({ summary, lastCheckedAt }: Props) {
 					Dernière relève du sondeur : {formatShortDateTime(lastCheckedAt)}.
 				</p>
 			</div>
+			<p className="fr-text--sm fr-text-mention--grey fr-mt-2w fr-mb-0">
+				Le bandeau passe en alerte dès qu'un service critique est indisponible
+				ou qu'un traitement planifié est en retard.
+			</p>
 		</section>
 	);
 }
