@@ -82,6 +82,7 @@ export type ReminderJobProbeOptions = {
 type ScheduleRow = {
 	cron: string;
 	timeZone: string | null;
+	createdOn: Date | null;
 };
 
 type CompletedRow = {
@@ -120,7 +121,7 @@ export function createReminderJobProbe({
 
 			try {
 				const schedules = await sql<ScheduleRow[]>`
-					SELECT cron, timezone AS "timeZone"
+					SELECT cron, timezone AS "timeZone", created_on AS "createdOn"
 					FROM pgboss.schedule
 					WHERE name = ${schedule.queue}
 					ORDER BY key
@@ -156,6 +157,26 @@ export function createReminderJobProbe({
 				`;
 
 				const row = completions[0];
+				// A yearly schedule created yesterday has never run because it is
+				// not due yet: that is not lateness. The first occurrence after
+				// `created_on` tells the two apart — once it is in the past, an
+				// empty history is a real gap and the normal rule applies.
+				const firstDueAt = definition.createdOn
+					? nextExpectedAt(definition.cron, timeZone, definition.createdOn)
+					: null;
+				if (
+					(row?.lastSuccessAt ?? null) === null &&
+					firstDueAt &&
+					firstDueAt.getTime() > checkedAt.getTime()
+				) {
+					return {
+						status: "operational",
+						latencyMs: elapsed(),
+						message: `en attente — première exécution le ${formatFirstRun(firstDueAt, timeZone)}`,
+						nextExpectedAt: firstDueAt,
+					};
+				}
+
 				const verdict = evaluateFreshness({
 					now: checkedAt,
 					windowMs,
@@ -185,4 +206,12 @@ export function createReminderJobProbe({
 			}
 		},
 	};
+}
+
+function formatFirstRun(at: Date, timeZone: string): string {
+	return new Intl.DateTimeFormat("fr-FR", {
+		dateStyle: "long",
+		timeStyle: "short",
+		timeZone,
+	}).format(at);
 }

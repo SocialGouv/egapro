@@ -23,6 +23,7 @@ function fakeSql(respond: (text: string) => unknown): Sql {
 function jobSql(input: {
 	cron?: string | null;
 	timeZone?: string | null;
+	createdOn?: Date | null;
 	lastCompletedAt: Date | null;
 	lastSuccessAt?: Date | null;
 	lastFailureAt?: Date | null;
@@ -30,7 +31,13 @@ function jobSql(input: {
 	return fakeSql((text) => {
 		if (text.includes("pgboss.schedule")) {
 			return input.cron
-				? [{ cron: input.cron, timeZone: input.timeZone ?? "Europe/Paris" }]
+				? [
+						{
+							cron: input.cron,
+							timeZone: input.timeZone ?? "Europe/Paris",
+							createdOn: input.createdOn ?? null,
+						},
+					]
 				: [];
 		}
 		return [
@@ -136,6 +143,39 @@ describe("reminder job probe", () => {
 		expect(result.nextExpectedAt?.toISOString()).toBe(
 			"2026-03-01T07:00:00.000Z",
 		);
+	});
+
+	it("waits for its first run instead of reporting lateness", async () => {
+		const result = await probe(
+			jobSql({
+				cron: "0 8 1 3 *",
+				createdOn: new Date("2025-11-03T09:57:46.000Z"),
+				lastCompletedAt: null,
+			}),
+			YEARLY,
+		).probe(new AbortController().signal);
+
+		expect(result.status).toBe("operational");
+		expect(result.message).toBe(
+			"en attente — première exécution le 1 mars 2026 à 08:00",
+		);
+		expect(result.nextExpectedAt?.toISOString()).toBe(
+			"2026-03-01T07:00:00.000Z",
+		);
+	});
+
+	it("is unavailable when the first occurrence after the schedule was created has passed", async () => {
+		const result = await probe(
+			jobSql({
+				cron: "0 8 1 3 *",
+				createdOn: new Date("2025-01-15T00:00:00.000Z"),
+				lastCompletedAt: null,
+			}),
+			YEARLY,
+		).probe(new AbortController().signal);
+
+		expect(result.status).toBe("unavailable");
+		expect(result.message).toContain("aucun succès enregistré");
 	});
 
 	it("is unavailable one year after the last completion of a yearly schedule", async () => {
