@@ -330,12 +330,24 @@ function executionMeta(file) {
 	if (!file || !existsSync(file)) return {};
 	try {
 		const log = readJson(file);
-		const result = [...(Array.isArray(log) ? log : [])]
-			.reverse()
-			.find((m) => m?.type === "result");
-		return result && Number.isInteger(result.num_turns)
-			? { turns: result.num_turns }
-			: {};
+		const messages = Array.isArray(log) ? log : [];
+		const meta = {};
+		const result = [...messages].reverse().find((m) => m?.type === "result");
+		if (result && Number.isInteger(result.num_turns))
+			meta.turns = result.num_turns;
+		// An API failure (revoked token, quota, unknown model) never reaches the model: the CLI
+		// records it as a synthetic assistant message. Surface it so the summary names the cause.
+		const apiError = messages.find(
+			(m) => m?.type === "assistant" && m.is_api_error_message,
+		);
+		if (apiError) {
+			const text = (apiError.message?.content ?? [])
+				.map((c) => c?.text ?? "")
+				.join(" ")
+				.trim();
+			meta.error = [apiError.error, text].filter(Boolean).join(" — ");
+		}
+		return meta;
 	} catch {
 		return {};
 	}

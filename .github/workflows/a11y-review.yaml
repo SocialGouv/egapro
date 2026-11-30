@@ -148,6 +148,7 @@ jobs:
             --effort high
             --max-turns 80
             --permission-mode default
+            --strict-mcp-config
             --allowedTools "Read,Glob,Grep"
             --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task,mcp__github_file_ops__commit_files,mcp__github_file_ops__delete_files,mcp__github_comment__update_claude_comment"
             --json-schema '${{ steps.prompt.outputs.schema }}'

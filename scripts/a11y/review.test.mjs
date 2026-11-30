@@ -334,6 +334,26 @@ test("the sticky summary says when no model ran and links the run", () => {
 	assert.match(failed, /pas de merge-base/);
 });
 
+test("the sticky summary names the API error when the model never ran", () => {
+	const doc = reviewDoc({
+		adjudication: {
+			status: "failed",
+			error: "authentication_failed — OAuth token revoked",
+		},
+	});
+	const body = summaryBody({
+		doc,
+		status: decideStatus({ doc, gateSeverity: "bloquant" }),
+		unanchored: [],
+		inlineCount: 0,
+		alreadyPosted: 0,
+		stale: "",
+		runUrl: "",
+	});
+	assert.match(body, /aucun verdict exploitable/);
+	assert.match(body, /Cause rapportée par le modèle : `authentication_failed — OAuth token revoked`/);
+});
+
 test("the adjudication prompt and schema stay in step with the engine side", () => {
 	const prompt = read(".github/a11y-review/prompt.md");
 	const keys = new Set(

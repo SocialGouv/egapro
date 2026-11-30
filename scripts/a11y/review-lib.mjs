@@ -525,6 +525,8 @@ export function summaryBody({
 		out.push("", lines.join("\n"));
 		if (ADJUDICATION_NOTE[adjudication.status])
 			out.push("", ADJUDICATION_NOTE[adjudication.status]);
+		if (adjudication.status === "failed" && adjudication.error)
+			out.push(`Cause rapportée par le modèle : \`${String(adjudication.error).replaceAll("`", "'").slice(0, 300)}\``);
 		if (adjudication.status === "done" && adjudication.model) {
 			const meta = [adjudication.model];
 			if (Number.isInteger(adjudication.turns))
