@@ -1,27 +1,28 @@
-/**
- * Transaction sampling is deliberately coarse: one knob, one default per
- * runtime class. Traces are useful for profiling a few requests, not for
- * paying for every one of them — 100 % in production was an oversight (see
- * #5199), and Sentry's own guidance is to sample traces well below errors.
- */
-export const PRODUCTION_TRACES_SAMPLE_RATE = 0.1;
-export const NON_PRODUCTION_TRACES_SAMPLE_RATE = 1;
+const TRACES_SAMPLE_RATE_IN_PRODUCTION = 0.1;
+const TRACES_SAMPLE_RATE_BY_ENVIRONMENT: Record<string, number> = {
+	dev: 1,
+	preprod: 1,
+	prod: TRACES_SAMPLE_RATE_IN_PRODUCTION,
+};
 
 /**
- * Resolves `tracesSampleRate` from the raw `SENTRY_TRACES_SAMPLE_RATE` value.
+ * Resolves `tracesSampleRate` from the deployment environment, with an optional
+ * server-side override (`SENTRY_TRACES_SAMPLE_RATE`).
  *
- * An invalid or out-of-range value falls back to the environment default rather
- * than throwing: Sentry initialisation happens before the app can report
- * anything, so a typo in a ConfigMap must not take the process down. The
- * server and edge runtimes pass `NODE_ENV`; the browser bundle gets it inlined
- * by Next.js, which is why the client keeps the production/non-production
- * default and ignores the server-only variable.
+ * An unknown or missing environment must never reopen full sampling: the three
+ * Sentry init files run before environment validation and Sentry's own
+ * guidance is to sample traces well below errors, so the production rate is
+ * the fallback. An invalid or out-of-range override falls back to that default
+ * rather than throwing — a typo in a ConfigMap must not take the process down.
+ *
+ * The browser bundle gets `NEXT_PUBLIC_EGAPRO_ENV` inlined by Next.js and
+ * ignores the server-only override; the server and edge runtimes pass both.
  */
 export function resolveTracesSampleRate({
-	nodeEnv,
+	environment,
 	override,
 }: {
-	nodeEnv: string | undefined;
+	environment?: string;
 	override?: string;
 }): number {
 	const parsed =
@@ -30,7 +31,10 @@ export function resolveTracesSampleRate({
 			: Number(override);
 	if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 1) return parsed;
 
-	return nodeEnv === "production"
-		? PRODUCTION_TRACES_SAMPLE_RATE
-		: NON_PRODUCTION_TRACES_SAMPLE_RATE;
+	const byEnvironment =
+		environment === undefined
+			? undefined
+			: TRACES_SAMPLE_RATE_BY_ENVIRONMENT[environment];
+
+	return byEnvironment ?? TRACES_SAMPLE_RATE_IN_PRODUCTION;
 }

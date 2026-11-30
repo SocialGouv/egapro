@@ -1,6 +1,6 @@
 {
-	"id": "74d80555-e95b-4e85-9c1e-45c71b1e288f",
-	"prevId": "bcff481e-716f-4063-baba-cce93f302a88",
+	"id": "42fb15a5-085d-4b69-803c-fe5d4d82b425",
+	"prevId": "699cf53f-8882-4e4d-9bea-4371e9271952",
 	"version": "7",
 	"dialect": "postgresql",
 	"tables": {
@@ -1236,6 +1236,12 @@
 				"cse_opinion_draft_updated_at": {
 					"name": "cse_opinion_draft_updated_at",
 					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"has_cse": {
+					"name": "has_cse",
+					"type": "boolean",
 					"primaryKey": false,
 					"notNull": false
 				},
@@ -3132,6 +3138,19 @@
 					"primaryKey": false,
 					"notNull": true,
 					"default": false
+				},
+				"last_activity_at": {
+					"name": "last_activity_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"anonymized_at": {
+					"name": "anonymized_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
 				}
 			},
 			"indexes": {},

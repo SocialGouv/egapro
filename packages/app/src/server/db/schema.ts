@@ -69,6 +69,12 @@ export const users = createTable("user", (d) => ({
 		.$defaultFn(() => /* @__PURE__ */ new Date()),
 	phone: d.varchar({ length: 20 }),
 	isAdmin: d.boolean().notNull().default(false),
+	// Privacy-policy retention clock: written on sign-in only. The DB
+	// default backfills existing rows, then the backfill migration refines them.
+	lastActivityAt: d.timestamp({ withTimezone: true }).notNull().defaultNow(),
+	// Set by the retention sweep: keeps the row — and every declarant
+	// reference — alive while making the sweep idempotent.
+	anonymizedAt: d.timestamp({ withTimezone: true }),
 }));
 
 export const declarations = createTable(
@@ -194,6 +200,9 @@ export const declarations = createTable(
 		secondDeclReferencePeriodEnd: d.varchar({ length: 10 }),
 		// Set by CSE edits after the last transmission; cleared atomically on submit.
 		cseOpinionDraftUpdatedAt: d.timestamp({ withTimezone: true }),
+		// The company's answer for this campaign year, snapshotted at submission so
+		// a correction made for a later campaign cannot rewrite this one.
+		hasCse: d.boolean(),
 		cseRequired: d.boolean().notNull().default(false),
 		rulesVersion: d
 			.varchar("rules_version")

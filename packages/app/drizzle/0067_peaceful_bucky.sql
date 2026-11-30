@@ -16,14 +16,19 @@ CREATE TABLE "app_health_probe" (
 	"label" varchar(255) NOT NULL,
 	"criticality" "health_criticality" NOT NULL,
 	"kind" "health_probe_kind" NOT NULL,
+	"interval_seconds" integer DEFAULT 60 NOT NULL,
 	"status" "health_status" NOT NULL,
 	"latency_ms" integer,
 	"checked_at" timestamp with time zone NOT NULL,
 	"changed_at" timestamp with time zone NOT NULL,
 	"consecutive_failures" integer DEFAULT 0 NOT NULL,
-	"last_error" varchar(500)
+	"last_error" varchar(500),
+	"next_expected_at" timestamp with time zone,
+	"last_success_at" timestamp with time zone,
+	"last_failure_at" timestamp with time zone
 );
 --> statement-breakpoint
+ALTER TABLE "app_export" ADD COLUMN "generated_at" timestamp with time zone DEFAULT now() NOT NULL;--> statement-breakpoint
 ALTER TABLE "app_health_incident" ADD CONSTRAINT "app_health_incident_probe_key_app_health_probe_key_fk" FOREIGN KEY ("probe_key") REFERENCES "public"."app_health_probe"("key") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "health_incident_started_at_idx" ON "app_health_incident" USING btree ("started_at");--> statement-breakpoint
 CREATE INDEX "health_incident_probe_key_idx" ON "app_health_incident" USING btree ("probe_key","started_at");

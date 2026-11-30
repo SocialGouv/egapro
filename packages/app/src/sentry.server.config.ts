@@ -9,10 +9,10 @@ Sentry.init({
 	release: process.env.NEXT_PUBLIC_SENTRY_RELEASE,
 	environment: process.env.NEXT_PUBLIC_EGAPRO_ENV,
 
-	// 10 % of transactions in production, 100 % elsewhere unless overridden by
-	// SENTRY_TRACES_SAMPLE_RATE (#5199).
+	// 10 % of transactions in production, 100 % in dev and preprod unless
+	// overridden by SENTRY_TRACES_SAMPLE_RATE (#4772, #5199).
 	tracesSampleRate: resolveTracesSampleRate({
-		nodeEnv: process.env.NODE_ENV,
+		environment: process.env.NEXT_PUBLIC_EGAPRO_ENV,
 		override: process.env.SENTRY_TRACES_SAMPLE_RATE,
 	}),
 

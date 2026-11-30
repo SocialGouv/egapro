@@ -32,7 +32,7 @@ describe.each([
 	});
 
 	it("samples one transaction out of ten in production", async () => {
-		vi.stubEnv("NODE_ENV", "production");
+		vi.stubEnv("NEXT_PUBLIC_EGAPRO_ENV", "prod");
 		const { init } = await import("@sentry/nextjs");
 
 		await loadConfig();
@@ -41,7 +41,7 @@ describe.each([
 	});
 
 	it("samples everything outside production", async () => {
-		vi.stubEnv("NODE_ENV", "test");
+		vi.stubEnv("NEXT_PUBLIC_EGAPRO_ENV", "preprod");
 		const { init } = await import("@sentry/nextjs");
 
 		await loadConfig();
@@ -50,7 +50,7 @@ describe.each([
 	});
 
 	it("honours SENTRY_TRACES_SAMPLE_RATE when it is set", async () => {
-		vi.stubEnv("NODE_ENV", "production");
+		vi.stubEnv("NEXT_PUBLIC_EGAPRO_ENV", "prod");
 		vi.stubEnv("SENTRY_TRACES_SAMPLE_RATE", "0.5");
 		const { init } = await import("@sentry/nextjs");
 
@@ -60,7 +60,7 @@ describe.each([
 	});
 
 	it("falls back to the environment default on an unusable value", async () => {
-		vi.stubEnv("NODE_ENV", "production");
+		vi.stubEnv("NEXT_PUBLIC_EGAPRO_ENV", "prod");
 		vi.stubEnv("SENTRY_TRACES_SAMPLE_RATE", "much");
 		const { init } = await import("@sentry/nextjs");
 

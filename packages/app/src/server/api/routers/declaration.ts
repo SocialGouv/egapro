@@ -21,7 +21,6 @@ import {
 	getObligationWorkforce,
 	hasGapsAboveThreshold,
 	isCseOpinionRequired,
-	isDraft,
 	isIndicatorGRequiredForGip,
 	isLockedBySubsequentSubmission,
 	isSecondDeclarationWritable,
@@ -50,6 +49,7 @@ import {
 	users,
 } from "~/server/db/schema";
 import { loadRules } from "~/server/rules/engine";
+import { deleteFile as deleteS3File } from "~/server/services/s3";
 import {
 	activeDeclarationFilter,
 	applyPercentagesAfterUpdate,
@@ -60,6 +60,7 @@ import {
 	fetchPreviousYearJobCategories,
 	findJointEvaluationFile,
 	purgeDraftSlice,
+	purgePreparedCseOpinions,
 } from "./declarationHelpers";
 import {
 	applyActionOrRefuse,
@@ -162,6 +163,7 @@ function buildSubmitFacts(
 	gipWorkforce: number | null,
 	hasIndicatorGData: boolean,
 	hasGap: boolean,
+	lastTransmission: LastTransmission | null,
 ): Record<string, unknown> {
 	return {
 		currentState: declaration.status,
@@ -171,6 +173,7 @@ function buildSubmitFacts(
 		gap: hasGap ? 100 : 0,
 		year: declaration.year,
 		isTriennialYear: isTriennialYear(declaration.year),
+		lastTransmission,
 	};
 }
 
@@ -757,6 +760,7 @@ export const declarationRouter = createTRPCRouter({
 			const hasIndicatorGData = initialCategories.length > 0;
 			const hasGap =
 				hasIndicatorGData && hasGapsAboveThreshold(initialCategories);
+			const lastTransmission = await loadLastTransmission(tx, declaration.id);
 
 			const { nextStatus, events } = applyActionOrRefuse(
 				buildSubmitFacts(
@@ -765,6 +769,7 @@ export const declarationRouter = createTRPCRouter({
 					gipWorkforce,
 					hasIndicatorGData,
 					hasGap,
+					lastTransmission,
 				),
 				"submit",
 				loadRules(declaration.rulesVersion),
@@ -797,7 +802,7 @@ export const declarationRouter = createTRPCRouter({
 				events,
 				ctx.session.user.id,
 			);
-			if (isDraft(declaration.status) && historyInserts.length > 0) {
+			if (historyInserts.length > 0) {
 				await tx.insert(declarationStatusHistory).values(historyInserts);
 			}
 			await tx
@@ -805,6 +810,9 @@ export const declarationRouter = createTRPCRouter({
 				.set({
 					...computeProjectionUpdates(events, nextStatus),
 					cseRequired: cseRequiredSnapshot,
+					// The answer itself is snapshotted too: it is what the campaign
+					// owed, and the next campaign must not rewrite it.
+					hasCse: company.hasCse,
 					currentStep: 6,
 					updatedAt: new Date(),
 				})
@@ -943,6 +951,7 @@ export const declarationRouter = createTRPCRouter({
 		async ({ ctx }) => {
 			const siren = ctx.siren;
 			const year = getCurrentYear();
+			let purgedCseFilePaths: string[] = [];
 
 			await ctx.db.transaction(async (tx) => {
 				const declaration = await lockAndReadDeclaration(
@@ -982,6 +991,15 @@ export const declarationRouter = createTRPCRouter({
 					});
 				}
 
+				if (declaration.status === "awaiting_cse_opinion") {
+					purgedCseFilePaths = await purgePreparedCseOpinions(
+						tx,
+						declaration.id,
+						siren,
+						year,
+					);
+				}
+
 				await tx
 					.insert(declarationStatusHistory)
 					.values(
@@ -997,6 +1015,15 @@ export const declarationRouter = createTRPCRouter({
 					.where(activeDeclarationFilter(siren, year));
 				await purgeDraftSlice(tx, siren, year, "second");
 			});
+
+			for (const filePath of purgedCseFilePaths) {
+				void deleteS3File(filePath).catch((err) => {
+					console.error(
+						"[declaration] best-effort delete of purged CSE opinion file failed",
+						{ filePath, err },
+					);
+				});
+			}
 
 			const email = ctx.session.user.email;
 			if (email) {
