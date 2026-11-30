@@ -67,6 +67,8 @@ RUN pnpm --filter notifications build
 RUN pnpm --filter app exec esbuild \
     scripts/migrate.ts \
     scripts/audit-cleanup.ts \
+    scripts/declaration-cleanup.ts \
+    scripts/user-cleanup.ts \
     scripts/backfill-company-naf.ts \
     scripts/backfill-company-region-department.ts \
     scripts/seed-demo-observatory.ts \
@@ -149,6 +151,10 @@ COPY --from=builder --chown=1000:1000 /app/packages/app/scripts/audit-cleanup.bu
 # `@aws-sdk/client-s3` (see its dedicated bundle step above), so it resolves
 # nothing from the runner's node_modules.
 COPY --from=builder --chown=1000:1000 /app/packages/app/scripts/declaration-cleanup.bundle.mjs ./packages/app/scripts/declaration-cleanup.bundle.mjs
+# Standalone script invoked by the user-cleanup CronJob (#4770 — RGPD account
+# retention sweep). Copied like every other CronJob script: bundling alone
+# leaves the CronJob without its script.
+COPY --from=builder --chown=1000:1000 /app/packages/app/scripts/user-cleanup.bundle.mjs ./packages/app/scripts/user-cleanup.bundle.mjs
 
 # Notifications worker — independent workspace, runs as its own K8s
 # Deployment (notifications-deployment.yaml). Source = `pnpm deploy` output
