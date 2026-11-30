@@ -59,6 +59,7 @@ Le vocabulaire de la colonne **Statut** est défini en [section 3](#3-vocabulair
 | Journal de dédoublonnage des relances | Éviter une relance envoyée deux fois | Aucune (type, SIREN, année, variante) | 3 ans (années de campagne N, N-1, N-2) | Appliquée par le code | [4.6](#46-journal-de-dédoublonnage-des-relances) |
 | Historique des statuts de déclaration | Traçabilité du parcours de déclaration | Identifiant de l'auteur de l'action | Suit la déclaration (6 ans) | Appliquée par le code | [4.7](#47-historique-des-statuts-de-déclaration) |
 | Journal d'impersonation admin | Traçabilité des connexions « en tant que » une entreprise | Identifiant de l'admin, SIREN | 365 j par défaut | Appliquée par le code | [4.8](#48-journal-dimpersonation-admin) |
+| Incidents de supervision | Historique des transitions de sondes, affiché sur l'écran d'état | Aucune (clé de sonde, états, message d'erreur assaini) | 365 j après clôture ; un incident ouvert n'est jamais purgé | Appliquée par le code | [4.14](#414-supervision) |
 | Matomo | Mesure d'audience exemptée CNIL | Logs de visite (IP anonymisée), cookie de mesure d'audience | 750 j (logs), 13 mois (cookie) | Paramétrée hors dépôt | [4.9](#49-matomo) |
 | Logs de la passerelle API SUIT | Sécurité et diagnostic de l'accès API | IP du client, requêtes | Non définie dans le dépôt | Non définie dans le dépôt | [4.10](#410-logs-de-la-passerelle-api-suit) |
 | Historique des CronJobs | Diagnostic d'exécution des traitements planifiés | Logs des scripts exécutés | 3 exécutions réussies et 3 en échec, par CronJob | Appliquée par le code | [4.11](#411-historique-des-cronjobs) |
@@ -232,13 +233,13 @@ Trois artefacts distincts, produits par le worker `packages/healthcheck` et l'é
 
 | Artefact | Contenu | Rétention |
 |---|---|---|
-| Tables `app_health_probe` et `app_health_incident` | une ligne par sonde (état courant) et une ligne par transition d'état ; aucun identifiant personnel, les messages d'erreur sont assainis avant écriture | l'état courant est écrasé à chaque relève ; les incidents ne sont **pas purgés** (aucune durée définie) |
+| Tables `app_health_probe` et `app_health_incident` | une ligne par sonde (état courant) et une ligne par transition d'état ; aucun identifiant personnel, les messages d'erreur sont assainis avant écriture | l'état courant est écrasé à chaque relève ; les incidents **clos** sont purgés après 365 jours |
 | Lignes `health_check` sur stdout | clé de sonde, état, latence, horodatage, une ligne par relève | non définie dans le dépôt — collectée par la plateforme d'hébergement, qui fixe la durée |
 | Messages du canal Mattermost | libellé de sonde, état, temps depuis, échecs, latence, message assaini, lien vers l'écran | non définie dans le dépôt — canal tiers, créé hors dépôt |
 
-Les transitions sont conservées sans limite pour que l'écran affiche les incidents des 30 derniers jours ; au-delà, rien ne les supprime. La durée de conservation des incidents est donc **à trancher** (elle relève de la doctrine d'exploitation, pas du code) et à reporter ici une fois fixée.
+**Durée** : 365 jours après leur clôture (`HEALTH_INCIDENT_RETENTION_DAYS` dans `packages/app/src/modules/audit/shared/constants.ts`, surchargeable par `EGAPRO_HEALTH_INCIDENT_RETENTION_DAYS`), appliquée par le CronJob `audit-cleanup-daily` — le même qui purge le journal d'audit. Un incident encore ouvert n'est **jamais** supprimé : il reste affiché tant que la sonde n'est pas revenue `operational`.
 
-**Sources** : `packages/healthcheck/src/persistence.ts` · `packages/healthcheck/src/stdout.ts` · `packages/healthcheck/src/notify/mattermost.ts` · `packages/app/src/server/services/serviceStatus.ts` · [`supervision.md`](supervision.md).
+**Sources** : `packages/healthcheck/src/persistence.ts` · `packages/healthcheck/src/stdout.ts` · `packages/healthcheck/src/notify/mattermost.ts` · `packages/app/src/server/services/serviceStatus.ts` · `packages/app/scripts/audit-cleanup.ts` · [`supervision.md`](supervision.md).
 
 ## 5. Données métier
 

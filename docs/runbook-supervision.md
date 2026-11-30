@@ -326,7 +326,7 @@ Ne **pas** ajouter d'en-tête `Accept` sur la route GIP-MDS : le WAF de SUIT ré
 
 **Symptôme.** `En retard — Purge du journal d'audit`.
 
-**Ce que ça veut dire.** Le CronJob de 04:00 UTC n'a pas purgé `audit.action_log` : les lignes au-delà de 180 / 365 jours s'accumulent, contrairement à la durée annoncée.
+**Ce que ça veut dire.** Le CronJob de 04:00 UTC n'a pas purgé `audit.action_log` : les lignes au-delà de 180 / 365 jours s'accumulent, contrairement à la durée annoncée. Le même Job supprime les incidents de supervision clos depuis plus de 365 jours.
 
 **Diagnostic.** Logs du Job `audit-cleanup-daily` ; espace disque et durée de la requête ; vérifier `EGAPRO_AUDIT_RETENTION_SHORT_DAYS` / `EGAPRO_AUDIT_RETENTION_LONG_DAYS` si le volume surprend.
 

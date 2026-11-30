@@ -107,6 +107,8 @@ Une sonde dont la cible n'est pas configurée dans l'environnement répond `misc
 
 Une **transition** ouvre un incident (`from_status` → `to_status`) ; un retour à `operational` ferme l'incident ouvert ; un échec qui change de forme (`unavailable` → `degraded`) ferme un incident et en ouvre un autre. Un échec qui persiste n'écrit rien de plus.
 
+Les incidents **clos** sont purgés par le CronJob `audit-cleanup-daily` au-delà de 365 jours (`HEALTH_INCIDENT_RETENTION_DAYS`, surchargeable par `EGAPRO_HEALTH_INCIDENT_RETENTION_DAYS`) : l'écran n'affiche que les 30 derniers jours, et un incident encore ouvert n'est jamais supprimé.
+
 Les quatre états sont la matière des alertes Mattermost ; `unknown` n'existe pas côté worker, il est **calculé à la lecture** (voir [§4](#4-deux-horloges--relève-et-fraîcheur)).
 
 **Quand une alerte part** : sur transition seulement, jamais sur un état stable. Une sonde `critical` ou `important` alerte au run qui atteint `HEALTHCHECK_ALERT_AFTER_FAILURES` échecs consécutifs, une seule fois par panne, puis **à nouveau si la panne s'aggrave** (`degraded` → `unavailable`) : un certificat qui prévient à J-30 puis expire à J-0 ne reste pas silencieux au second événement. `misconfigured` alerte immédiatement ; `low` n'alerte jamais. Le retour n'est envoyé que si l'alerte était partie — la mémoire vient du compteur persisté au démarrage puis tenu **en mémoire**, donc un redémarrage du worker ne ré-alerte pas.
@@ -205,7 +207,7 @@ Chacune est un choix, pas un oubli. Une limite non écrite se lit comme une couv
 |---|---|---|
 | Créer le canal Mattermost de supervision et son webhook, puis sceller `HEALTHCHECK_MATTERMOST_WEBHOOK_URL` dans le secret `healthcheck-alerts` de chaque environnement | Mattermost, puis `.kontinuous/env/<env>/templates/` | à nommer |
 | Définir les tableaux de bord Grafana à partir des lignes `health_check` (latence, transitions, disponibilité) et renseigner `EGAPRO_GRAFANA_URL` | Grafana, puis ConfigMap `monitoring` | à nommer |
-| Confirmer la durée de conservation des lignes d'incident et des lignes stdout côté plateforme | plateforme d'hébergement | à nommer |
+| Confirmer la durée de conservation des lignes `health_check` sur stdout | plateforme d'hébergement | à nommer |
 
 Tant que le webhook manque, le worker démarre normalement, journalise `no HEALTHCHECK_MATTERMOST_WEBHOOK_URL — Mattermost alerts disabled` et n'envoie rien : un espace de noms sans secret reste déployable.
 

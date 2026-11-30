@@ -193,7 +193,7 @@ Des scripts Node autonomes, exécutés en dehors du serveur Next.js (typiquement
 
 | Script | Rôle |
 |---|---|
-| `audit-cleanup.ts` | Purge les lignes d'`audit.action_log` au-delà de leur fenêtre de rétention (§9.6) |
+| `audit-cleanup.ts` | Purge les lignes d'`audit.action_log` au-delà de leur fenêtre de rétention (§9.6) et les incidents de supervision clos |
 | `declaration-cleanup.ts` | Purge RGPD des déclarations dont l'année est antérieure au seuil de rétention (§9.6) |
 | `copy-dsfr.ts` | Copie les assets DSFR dans `public/dsfr/` (au `dev` / `build`) |
 
@@ -666,7 +666,7 @@ Six CronJobs Kubernetes assurent la maintenance et l'alimentation des données. 
 | `user-cleanup-daily` | `packages/app/scripts/user-cleanup.ts` | `0 2 * * *` (02:00) | `SYSTEM_USER_CLEANUP` (`system.user_cleanup`) | Anonymise les comptes inactifs au-delà de la durée annoncée |
 | `gip-mds-import-daily` | `POST /api/gip-mds/import` | `0 3 * * *` (03:00) | `GIP_MDS_IMPORT` (`gip_mds.import`) | Importe le fichier GIP-MDS de la campagne (effectifs, indicateurs A–F) |
 | `declaration-cleanup-daily` | `packages/app/scripts/declaration-cleanup.ts` | `0 3 * * *` (03:00) | `SYSTEM_DECLARATION_CLEANUP` (`system.declaration_cleanup`) | Purge RGPD des déclarations dont l'année est antérieure au seuil de rétention |
-| `audit-cleanup-daily` | `packages/app/scripts/audit-cleanup.ts` | `0 4 * * *` (04:00) | `SYSTEM_AUDIT_CLEANUP` (`system.audit_cleanup`) | Purge les lignes d'`audit.action_log` au-delà de leur fenêtre de rétention |
+| `audit-cleanup-daily` | `packages/app/scripts/audit-cleanup.ts` | `0 4 * * *` (04:00) | `SYSTEM_AUDIT_CLEANUP` (`system.audit_cleanup`) | Purge les lignes d'`audit.action_log` au-delà de leur fenêtre de rétention, et les incidents de supervision clos depuis plus de 365 jours |
 | `data-gouv-refresh-daily` | `PUT` sur l'API data.gouv | `30 4 * * *` (04:30) | aucune — Job `curl` pur | Repointe la ressource data.gouv vers l'export CSV public, qui est régénéré à la demande |
 
 Les trois purges sont de catégorie `system` (rétention 365 j). Toute modification de ces scripts → **test d'intégration obligatoire** (`*.integration.test.ts`, cf. §13).
