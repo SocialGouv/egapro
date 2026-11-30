@@ -65,6 +65,7 @@ import {
 	fetchPreviousYearJobCategories,
 	findJointEvaluationFile,
 	purgeDraftSlice,
+	purgePreparedCseOpinions,
 	replaceCorrectionCategories,
 } from "./declarationHelpers";
 import {
@@ -946,6 +947,7 @@ export const declarationRouter = createTRPCRouter({
 		async ({ ctx }) => {
 			const siren = ctx.siren;
 			const year = getCurrentYear();
+			let purgedCseFilePaths: string[] = [];
 
 			await ctx.db.transaction(async (tx) => {
 				const declaration = await lockAndReadDeclaration(
@@ -1007,6 +1009,15 @@ export const declarationRouter = createTRPCRouter({
 					});
 				}
 
+				if (declaration.status === "awaiting_cse_opinion") {
+					purgedCseFilePaths = await purgePreparedCseOpinions(
+						tx,
+						declaration.id,
+						siren,
+						year,
+					);
+				}
+
 				await tx
 					.insert(declarationStatusHistory)
 					.values(
@@ -1022,6 +1033,15 @@ export const declarationRouter = createTRPCRouter({
 					.where(activeDeclarationFilter(siren, year));
 				await purgeDraftSlice(tx, siren, year, "second");
 			});
+
+			for (const filePath of purgedCseFilePaths) {
+				void deleteFile(filePath).catch((err) => {
+					console.error(
+						"[declaration] best-effort delete of purged CSE opinion file failed",
+						{ filePath, err },
+					);
+				});
+			}
 
 			const email = ctx.session.user.email;
 			if (email) {
