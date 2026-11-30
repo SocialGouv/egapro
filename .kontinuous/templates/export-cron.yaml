@@ -33,8 +33,11 @@ spec:
                 - -c
                 - |
                   YEAR=$(date -u +%Y)
+                  # The `app` Service publishes port 80 (targetPort 3000):
+                  # the container's 3000 is not routable through the ClusterIP
+                  # and used to make every run time out (#5320).
                   printf 'Authorization: Bearer %s\n' "${EGAPRO_EXPORT_API_TOKEN}" | \
-                  curl -X POST "http://app:3000/api/export/generate?year=${YEAR}" \
+                  curl -X POST "http://app/api/export/generate?year=${YEAR}" \
                     -H @- \
                     --connect-timeout 10 \
                     --max-time 300 \
