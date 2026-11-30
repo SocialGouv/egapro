@@ -96,7 +96,10 @@ Conventions de notation :
 - Les vues de saisie, le récapitulatif transmis et la fiche admin présentent les écarts de rémunération en **valeur absolue**, suivie de « en faveur des femmes » ou « en faveur des hommes » selon leur signe. Un écart nul ou absent ne désigne aucun sexe favorisé. Cette convention d'affichage ne modifie pas la valeur signée conservée dans les données.
 - **Seuil d'alerte** : `GAP_ALERT_THRESHOLD = 5%`. Au-delà, une **seconde déclaration** est obligatoire pour les entreprises ≥ 100 salariés (voir §5).
 - L'**indicateur G** est optionnel ; quand il est renseigné, l'entreprise définit ses propres catégories d'emploi (par accord ou décision unilatérale).
-- Une fois `submitted`, la déclaration reste modifiable tant qu'**aucune transmission ultérieure** ne l'a supplantée (seconde déclaration, évaluation conjointe ou avis du CSE) : seule la dernière transmission est modifiable. La modifiabilité est dite par l'événement qui la ferme (`isLockedBySubsequentSubmission`, `~/modules/domain/shared/declarationStatus.ts`, à partir de `deriveSubsequentSubmissions`) et non plus par une date ; `decl1ModificationDeadline` n'est plus un garde d'écriture, c'est une **échéance informative** (voir §12). Le serveur rejette une écriture sur une étape supplantée (`DECLARATION_SUPERSEDED_MESSAGE`).
+- Une fois `submitted`, chaque étape transmise reste modifiable tant qu'**aucune transmission ultérieure** ne l'a supplantée : seule la **dernière transmission** est modifiable, et cette règle vaut aussi pour les étapes qui **closent** la démarche — **rapport d'évaluation conjointe**, **seconde déclaration**, et **choix de parcours « justifier » sans CSE**. La source unique est `getLastTransmission(events)` (`~/modules/domain/shared/declarationTrajectory.ts`), qui dérive de `declarationStatusHistory` l'événement le plus récent ; les prédicats d'écriture (`isJointEvaluationWritable`, `isSecondDeclarationWritable`, `getCompliancePathReadOnlyReason`) le reçoivent et retombent sur l'ancien verrou quand il n'est pas fourni. La modifiabilité est dite par l'événement qui la ferme (`isLockedBySubsequentSubmission`, `~/modules/domain/shared/declarationStatus.ts`, à partir de `deriveSubsequentSubmissions`) et non plus par une date ; `decl1ModificationDeadline` n'est plus un garde d'écriture, c'est une **échéance informative** (voir §12). Le serveur rejette une écriture sur une étape supplantée (`DECLARATION_SUPERSEDED_MESSAGE`).
+- **Bornage** : la réouverture ne vaut que pour la **campagne en cours** — les écritures sont résolues par `getCurrentYear()`. Une démarche d'une année antérieure reste consultable, en lecture seule, depuis les années précédentes de Mon espace.
+- **Avec CSE**, la démarche se clôt sur l'avis du CSE : c'est la seule étape qui reste modifiable, les dépôts antérieurs (rapport d'évaluation conjointe, seconde déclaration, choix de parcours) restent verrouillés (`isDeclarationWritingClosed`). Sans CSE, la dernière transmission reste modifiable jusqu'à la nouvelle campagne.
+- **Traçabilité** : chaque re-transmission écrit un nouvel événement dans `declarationStatusHistory` — donc une entrée de plus dans l'historique (§3) — et déclenche un nouvel accusé de réception (§13.1).
 - En **admin impersonation**, l'écriture est bloquée (procédures `companyWriteProcedure` rejettent ; voir `~/modules/auth/useReadOnlyGuard`).
 - **Verrou collaboratif** : à l'entrée dans le wizard, le hook `useDeclarationLock` acquiert un verrou exclusif. Si une autre session détient déjà un verrou actif, le wizard s'ouvre en lecture seule avec un bandeau d'avertissement (voir §13.7).
 - Chaque transition métier de la démarche (changement d'étape, transmission, choix de parcours, etc.) écrit une ligne dans `declarationStatusHistory`, exploitée par la page d'historique (voir §3).
@@ -227,8 +230,9 @@ L'accès se fait depuis le panneau latéral de l'espace personnel via le lien **
 - La seconde déclaration porte sur une **période de référence flexible** entre la date de première déclaration et le 31 décembre.
 - Maximum **2 déclarations par année civile** (la première initiale + une corrective si l'écart dépasse 5%).
 - Le PDF d'évaluation conjointe est **optionnel** (un seul fichier par déclaration, écrasé si re-uploadé).
-- Le choix de parcours est **verrouillé** dès qu'une action aval a été enregistrée pour le round courant (la procédure renvoie `CONFLICT`).
-- Échéances configurables par l'admin DGT : `decl2ModificationDeadline`, `JustificationDeadline`, `JointEvaluationDeadline`. Elles sont **informatives** (affichées, jamais bloquantes) : la modifiabilité d'une étape dépend uniquement des transmissions ultérieures (voir §2).
+- Le choix de parcours reste modifiable tant qu'**aucune transmission postérieure** ne l'a supplanté : une action aval enregistrée pour le round courant le verrouille (la procédure renvoie `CONFLICT`), et le choix **terminal** (« justifier » sans CSE) reste donc re-choisissable depuis Mon espace jusqu'à la nouvelle campagne (voir §2).
+- Une seconde déclaration re-transmise avec un écart encore **≥ 5 %** renvoie au choix du parcours de **révision** (round 2), comme dans le flux normal : aucune nouvelle déclaration initiale n'est demandée. Si l'écart est résolu, la démarche se clôt sur la seconde déclaration, qui reste modifiable.
+- Échéances configurables par l'admin DGT : `decl2ModificationDeadline`, `JustificationDeadline`, `JointEvaluationDeadline`. Elles sont **informatives** (affichées, jamais bloquantes) : la modifiabilité d'une étape dépend uniquement des transmissions ultérieures (voir §2). Une re-transmission aboutit donc même avec des échéances dépassées.
 
 **Données persistées** : `declarations.secondDeclarationStep`, `declarations.compliancePath`, `declarationStatusHistory`, `files` (`type = joint_evaluation`).
 
@@ -257,9 +261,9 @@ L'accès se fait depuis le panneau latéral de l'espace personnel via le lien **
 **Router tRPC** : `~/server/api/routers/representationDeclaration.ts`. 4 procédures, scopées SIREN (`companyProcedure` / `companyWriteProcedure`, même mécanisme que la déclaration index) :
 
 - `representationDeclaration.get` — lecture de la déclaration de l'année + statut d'ouverture de campagne
-- `representationDeclaration.saveDraft` — sauvegarde du brouillon par étape (upsert `ON CONFLICT (siren, year)`) ; si la déclaration était `not_subject`, le statut retombe automatiquement à `draft` (CASE SQL en base) — l'entreprise vient de revenir sur son choix en avançant dans le funnel
+- `representationDeclaration.saveDraft` — sauvegarde du brouillon par étape (upsert `ON CONFLICT (siren, year)`) ; si la déclaration était `not_subject`, le statut retombe automatiquement à `draft` (CASE SQL en base) — l'entreprise vient de revenir sur son choix en avançant dans le funnel. Sur une déclaration `submitted`, le statut est conservé et `currentStep` reste figé au récapitulatif (CASE SQL également) pour que la modification en cours ne referme pas l'accès aux étapes suivantes
 - `representationDeclaration.declareNotSubject` — enregistre la réponse « non concernée » de l'écran d'assujettissement : bascule `status = not_subject`, remet `currentStep` à 0 et efface le brouillon. Une transaction avec un verrou `FOR UPDATE` sur la ligne empêche une course avec un `submit` concurrent sur la même déclaration ; si la déclaration est déjà `submitted`, la mutation échoue en `CONFLICT`
-- `representationDeclaration.submit` — validation finale (re-parse serveur du payload complet), bascule `status = submitted`, envoie le reçu par mail
+- `representationDeclaration.submit` — validation finale (re-parse serveur du payload complet), bascule `status = submitted`, envoie le reçu par mail. Une déclaration déjà transmise reste modifiable jusqu'à la fin de la campagne : un nouvel appel met la ligne à jour en place (pas de versionnement), rafraîchit `submittedAt` et enfile le reçu avec `isResend: true`
 
 **Règles métier-clés** :
 
@@ -268,12 +272,13 @@ L'accès se fait depuis le panneau latéral de l'espace personnel via le lien **
 - **Objectif de représentation** : `REPRESENTATION_TARGET_INITIAL = 30` % (chaque sexe), porté à `REPRESENTATION_TARGET_RAISED = 40` % à compter de la campagne `REPRESENTATION_TARGET_RAISED_FROM_CAMPAIGN_YEAR = 2029` (`getRepresentationTarget(campaignYear)`). L'année de campagne = année de référence + 1 (`getRepresentationCampaignYear`).
 - **Verdict** (`computeRepresentationVerdict`) : `compliant` si `min(%femmes, %hommes) >= objectif`, `non_compliant` sinon, `not_applicable` si l'indicateur n'est pas calculable (aucun ou un seul cadre dirigeant ; aucune instance dirigeante). Les deux indicateurs (cadres dirigeants / instances dirigeantes) gardent des verdicts **indépendants** — aucun verdict agrégé n'existe. Sans objet pour une déclaration `not_subject` (aucun pourcentage saisi).
 - **Étape 4 (publication) conditionnelle** : requise (`isRepresentationPublicationRequired`) si `executivesCount === "two_or_more"` **ou** `hasManagementBody === true` ; sautée sinon dans les deux sens de navigation. La date de publication doit être **postérieure** à la fin de la période de référence.
+- **Modification d'une déclaration transmise** : ouverte jusqu'à la fin de la campagne. Le funnel reste éditable (les motifs de lecture seule se limitent à campagne fermée, verrou détenu par un autre co-déclarant, impersonation et verrou en cours de chargement) ; le pré-remplissage part du brouillon d'édition s'il existe, sinon des colonnes transmises. La consultation et le PDF n'affichent que les valeurs transmises (`representationTransmittedDraftFromDeclaration`).
 - **Campagne** : ouverte de `campaignStartDate` jusqu'à la fin du jour `campaignEndDate` inclus (`isRepresentationCampaignOpen`), sinon la déclaration est bloquée en écriture (`FORBIDDEN`) — y compris `declareNotSubject`. Le champ `declarationDeadline` est stocké et affiché mais **n'a pas d'effet bloquant** (contrairement aux deadlines de la déclaration index). Valeurs par défaut (`getDefaultRepresentationCampaign`) si aucune surcharge admin n'existe pour l'année (voir §12).
 - **Mail de confirmation** : un seul template (`representation_receipt`, sans variant), envoyé à la transmission (`submit` uniquement — `declareNotSubject` n'envoie aucun mail). Le PDF récapitulatif n'est **pas** joint à l'email — il est téléchargeable à la demande via `GET /api/representation-pdf?year=...` depuis Mon espace, uniquement pour les déclarations transmises (une déclaration `not_subject` n'a pas de PDF).
 - **Consultation publique et export SUIT** : les données brutes déclarées sont exposées sur la fiche entreprise de l'observatoire et sur data.gouv.fr — aucune API publique ne les sert —, **jamais le verdict ni le seuil calculé** — cohérent avec le choix produit V2 de ne diffuser aucun score. L'export SUIT (`/api/v1/export/representations`, même passerelle APISIX que l'export `declarations`) est le seul canal qui **ne filtre pas** la non-diffusion (les entreprises non diffusibles y apparaissent en clair, l'autorité de contrôle en ayant besoin) — voir §11.2 et [`architecture.md`](architecture.md#10-sécurité).
 - **Reprise V1** : le kit ponctuel `scripts/migration-v1` reprend depuis un dump les déclarations historiques sans jamais écraser une déclaration saisie nativement en V2. La procédure d'exploitation est détaillée dans [`reprise-donnees-v1.md`](reprise-donnees-v1.md).
 
-**Affichage dans Mon espace** (`~/modules/my-space`) : le panneau latéral (`RepresentationProcessPanel`) et le tableau des démarches (`DeclarationsSection`) distinguent 5 variantes — `start` (pas commencé), `draft` (en cours), `submitted` (transmise), `not_subject` (non-assujettie) et `closed` (campagne fermée). Pour `not_subject` : le libellé d'étape affiché est « Non-assujetti », la colonne échéance affiche `-`, le CTA du panneau redevient « Commencer » (renvoie vers l'écran d'assujettissement) et aucune ressource PDF n'apparaît dans `DocumentsPanel`.
+**Affichage dans Mon espace** (`~/modules/my-space`) : le panneau latéral (`RepresentationProcessPanel`) et le tableau des démarches (`DeclarationsSection`) distinguent 5 variantes — `start` (pas commencé), `draft` (en cours), `submitted` (transmise), `not_subject` (non-assujettie) et `closed` (campagne fermée). Pour `not_subject` : le libellé d'étape affiché est « Non-assujetti », la colonne échéance affiche `-`, le CTA du panneau redevient « Commencer » (renvoie vers l'écran d'assujettissement) et aucune ressource PDF n'apparaît dans `DocumentsPanel`. L'encart Rixain n'apparaît que dans la variante `start` ; le CTA de la variante `draft` s'intitule « Continuer ». Pour `submitted`, le panneau n'a pas de CTA de pied — la ligne de l'étape 2 porte les deux actions, « Voir le récapitulatif de la déclaration » (consultation) et « Modifier » (funnel), accompagnées de la mention « Modifiable jusqu'au \<fin de campagne\> » ; la variante `closed` conserve le CTA de consultation en pied et n'offre aucune modification.
 
 **Données persistées** : `representationCampaigns` (surcharges de campagne par année), `representationDeclarations` (une ligne par SIREN × année, contrainte unique `(siren, year)`, `status` ∈ `draft` / `submitted` / `not_subject`).
 
@@ -375,7 +380,7 @@ L'accès se fait depuis le panneau latéral de l'espace personnel via le lien **
 **Règles métier-clés** :
 
 - Pages **statiques** (pas de BDD), contenu maintenu manuellement dans le code.
-- L'accessibilité est auditée par ultra11y (pre-commit, `pnpm verify`, skill `review-a11y` via `/review gates`, workflow `a11y.yaml`) ; Lighthouse en rapporte un score indicatif, en avertissement.
+- L'accessibilité est auditée par ultra11y (pre-commit, `pnpm verify`, skill `review-a11y` via `/review gates`, audit RGAA complet par le bot iterion `rgaa-audit` sur iterion.cloud) ; Lighthouse en rapporte un score indicatif, en avertissement.
 - La politique de confidentialité `/donnees-personnelles` correspond au dispositif de **conservation limitée** appliqué techniquement par la purge RGPD des déclarations (voir §13.8).
 - Les CGU ont un historique de versions (`~/modules/legal/TermsOfUsePage/termsOfUseVersions.ts`) : chaque entrée associe une date d'entrée en vigueur ISO à son texte figé. La première entrée est la version en vigueur, servie sur `/cgu` ; les suivantes sont des archives, servies sur `/cgu/AAAA-MM-JJ`. `/cgu/[version]` redirige vers `/cgu` pour la date en vigueur et répond 404 pour une date inconnue. Tant que le registre ne contient que la version en vigueur, `/cgu` n'affiche ni le lien ni la section d'historique ; ils réapparaissent dès l'ajout d'une première archive.
 
@@ -455,10 +460,13 @@ API publique (aucune authentification, OpenAPI documentée) :
 | `/admin/impersonate` | Recherche d'entreprise pour impersonation |
 | `/admin/parametres` | Paramètres de la plateforme sur une année de campagne partagée : **Paramètres communs** (calendrier de la campagne : publication GIP en lecture seule, démarrage, rendu public), **Démarche Rémunération** (échéances de la campagne en quatre groupes — déclaration, 1er tour, 2nd tour, avis du CSE — puis délai d'expiration du verrou, indépendant de l'année), **Démarche Représentation équilibrée** (campagne de l'année) |
 | `/admin/stats` | Tableau de bord statistiques en 3 sections : **Suivi de campagne** (courbes de progression par segment d'effectif, durées et décrochages par étape), **Comptes & engagement CSE** (utilisateurs par entreprise + confirmations de statut CSE), **Funnels de complétion** (Matomo) |
+| `/admin/etat-des-services` | **État des services** : synthèse de la supervision, table des sondes (criticité, état, dernière vérification, latence), table des traitements planifiés (dernier succès, dernier échec, prochaine exécution attendue), incidents des 30 derniers jours. Une sonde que le worker n'a plus relue depuis son délai de fraîcheur s'affiche « Inconnu » ; le délai est élargi à deux cycles de la sonde pour les partenaires relancés toutes les 15 min. Rafraîchissement toutes les 30 s, lien Grafana si `EGAPRO_GRAFANA_URL` est configurée. La home `/admin` affiche un bandeau dès qu'un service critique est indisponible, qu'un traitement planifié est en retard ou que la supervision elle-même a cessé d'écrire |
+
+**Bandeau de supervision** : la home lit directement `readServiceStatusBanner()` (une requête sur `app_health_probe`), sans passer par la query tRPC auditée, pour ne pas écrire une ligne d'audit à chaque visite de l'accueil.
 
 **Modules** : `~/modules/admin/*`.
 
-**Routers tRPC** : `admin`, `adminDeclarations`, `adminReferents`, `adminSettings`, `adminStats`.
+**Routers tRPC** : `admin`, `adminDeclarations`, `adminReferents`, `adminSettings`, `adminStats`, `adminStatus`.
 
 **Règles métier-clés** :
 
@@ -549,7 +557,7 @@ Les rétentions sont définies dans `~/modules/audit/shared/constants.ts` (`AUDI
 
 Les nouvelles lignes conservent `user_id` et `siren` lorsqu'ils servent à attribuer une action. Elles n'enregistrent plus `user_email` ni `user_agent` ; l'IP est tronquée, les erreurs sont codées et `metadata` est limité à des valeurs autorisées et validées par action. Les écritures SQL directes du worker de notifications et des crons suivent cette politique. Les journaux restent soumis aux durées de conservation ci-dessus.
 
-**Crons de purge** : deux tâches planifiées de catégorie `system` écrivent leur propre trace d'audit — `SYSTEM_AUDIT_CLEANUP` (`system.audit_cleanup`, purge du log d'audit lui-même, `packages/app/scripts/audit-cleanup.ts`) et `SYSTEM_DECLARATION_CLEANUP` (`system.declaration_cleanup`, purge RGPD des déclarations, voir §13.8).
+**Crons de purge** : trois tâches planifiées de catégorie `system` écrivent leur propre trace d'audit — `SYSTEM_AUDIT_CLEANUP` (`system.audit_cleanup`, purge du log d'audit lui-même, `packages/app/scripts/audit-cleanup.ts`), `SYSTEM_DECLARATION_CLEANUP` (`system.declaration_cleanup`, purge RGPD des déclarations, voir §13.8) et `SYSTEM_USER_CLEANUP` (`system.user_cleanup`, anonymisation RGPD des comptes inactifs, voir §13.10).
 
 Vue d'ensemble de tous les journaux produits par l'application et de leur durée de conservation, y compris celles non définies dans le dépôt : [`journaux-et-conservation.md`](journaux-et-conservation.md).
 
@@ -738,9 +746,29 @@ sequenceDiagram
 3. sinon, si un code postal est présent → **France** ;
 4. sinon → un second appel au registre (siège social) tranche, faute de quoi le pays reste **inconnu**.
 
-**Garde-fou** : une résolution qui échoue ou ne renvoie rien au login **n'écrase jamais** un pays déjà connu en base (`toCompanyRefreshValues`, `~/server/db/companyInsert.ts`) — seul un résultat positif remplace la valeur précédente.
+**Garde-fou** : une résolution qui échoue ou ne renvoie aucune entité au login **n'écrase jamais** une identité déjà connue en base (`toCompanyRefreshValues`, `~/server/db/companyInsert.ts`) — nom, adresse, NAF, région, département, pays, effectif et statut de diffusion ne sont rafraîchis que par une réponse positive du registre.
+
+**Résilience** : quand l'identité n'a jamais pu être résolue — nom de secours `Entreprise <SIREN>` et aucune autre donnée d'identité (`isCompanyIdentityUnresolved`, `~/modules/domain`) — le cartouche de Mon espace affiche une mention d'indisponibilité avec le SIREN et l'effectif DSN, et la saisie reste possible. Côté back-office, `admin.searchCompany` retombe sur la ligne stockée pendant une panne du registre au lieu de rendre une erreur.
 
 **Données persistées** : `companies.countryCode` / `companies.countryLabel` (voir [`architecture.md` §7.1](architecture.md#71-schéma)).
+
+### 13.10 Purge RGPD des comptes utilisateurs
+
+**À quoi ça sert** : appliquer la durée de conservation annoncée pour les comptes. `/donnees-personnelles` promet « 2 ans à compter de la dernière démarche ou de l'inactivité du compte » ; sans ce traitement, l'engagement n'avait aucun mécanisme (#4770).
+
+**Déclenchement** : un **CronJob Kubernetes** (`user-cleanup-daily`, tous les jours à 02:00 UTC) exécute le script autonome `packages/app/scripts/user-cleanup.ts`. Aucun écran utilisateur ni procédure tRPC. Détail technique et diagramme : [`architecture.md` §9.6](architecture.md#96-traitements-planifiés-crons-de-maintenance-des-données).
+
+**Horloge** : `app_user.last_activity_at`, réécrit à chaque connexion réussie et, pour une session déjà ouverte, à la lecture de session (au plus une écriture par jour). Une démarche exige une session : la date d'activité est toujours au moins aussi récente, et couvre donc la formulation « dernière démarche **ou** inactivité du compte ».
+
+**Fenêtre** : `USER_ACCOUNT_INACTIVITY_RETENTION_YEARS` (`~/modules/domain/shared/retention.ts`, **2 ans**) — la même constante que celle affichée par la page publique, non surchargeable par le script. Borne **stricte** : un compte dont la dernière activité date d'exactement deux ans est conservé.
+
+**Ce qui est anonymisé** : prénom, nom, téléphone ; l'e-mail devient `compte-supprime-<id>@invalid` (non routable, libère l'adresse d'origine) ; `is_admin` repasse à `false` ; les rattachements à une entreprise et les verrous d'édition résiduels sont supprimés. La ligne `app_user` **reste** : les déclarations conservées 6 ans (§13.8), l'historique des statuts, le journal d'impersonation et les paramètres gardent leur référence et restent valides. Cette purge ne supprime **jamais** une déclaration.
+
+**Suppression à la demande** : pas de bouton dans Mon espace ; la demande passe par l'adresse de contact citée sur la page publique, qui le dit explicitement.
+
+**Traçabilité** : chaque exécution écrit une ligne `SYSTEM_USER_CLEANUP` (`system.user_cleanup`, catégorie `system`) avec les compteurs, la durée, la borne et le mode `dryRun` — jamais d'identifiant ni d'adresse. `EGAPRO_USER_CLEANUP_DRY_RUN=true` compte les candidats sans rien modifier.
+
+**Données concernées** : `app_user`, `app_user_company`, `app_declaration_lock`, `app_representation_declaration_lock`, `audit.action_log`.
 
 ---
 
@@ -750,8 +778,8 @@ Tableau de correspondance feature → tables, pour les développeurs qui débarq
 
 | Table | Features qui y touchent |
 |---|---|
-| `users` | Authentification, profil, admin |
-| `userCompanies` | Authentification (rattachement entreprise), garde d'accès historique |
+| `users` | Authentification, profil, admin ; anonymisation RGPD (§13.10) |
+| `userCompanies` | Authentification (rattachement entreprise), garde d'accès historique ; purgé par l'anonymisation des comptes (§13.10) |
 | `companies` | Authentification, déclaration, admin, mails (raison sociale) |
 | `declarations` | Déclaration index, parcours conformité, mails (contexte variants), purge RGPD (§13.8) |
 | `declarationStatusHistory` | Historique des modifications d'une démarche ; purgé par cascade (§13.8) |

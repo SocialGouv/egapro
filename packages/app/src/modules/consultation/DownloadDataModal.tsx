@@ -6,11 +6,14 @@ import styles from "./DownloadDataModal.module.scss";
 const MODAL_ID = "consultation-download-modal";
 
 type Props = {
-	/** Export URL already carrying the criteria applied to the result list. */
 	declarationsHref: string;
+	representationsHref: string;
 };
 
-export function DownloadDataModal({ declarationsHref }: Props) {
+export function DownloadDataModal({
+	declarationsHref,
+	representationsHref,
+}: Props) {
 	const { modalRef, open, close } = useDsfrModal();
 
 	return (
@@ -48,19 +51,25 @@ export function DownloadDataModal({ declarationsHref }: Props) {
 									<h2 className="fr-modal__title" id={`${MODAL_ID}-title`}>
 										Télécharger les données
 									</h2>
-									<p>
-										Téléchargez les données correspondant à votre recherche, au
-										format CSV.
-									</p>
+									<p>Sélectionnez les données à télécharger, au format CSV.</p>
 									<div className={styles.links}>
 										<div>
 											<FileDownloadLink
 												className="fr-link fr-icon-download-line fr-link--icon-right"
 												href={declarationsHref}
 											>
-												Écarts de rémunération
+												Indicateurs de rémunération
 											</FileDownloadLink>
-											<p className={styles.format}>CSV</p>
+											<p className={`fr-text--xs ${styles.format}`}>CSV</p>
+										</div>
+										<div>
+											<FileDownloadLink
+												className="fr-link fr-icon-download-line fr-link--icon-right"
+												href={representationsHref}
+											>
+												Indicateurs de représentation
+											</FileDownloadLink>
+											<p className={`fr-text--xs ${styles.format}`}>CSV</p>
 										</div>
 									</div>
 								</div>

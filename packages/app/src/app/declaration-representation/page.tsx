@@ -1,8 +1,14 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
-import { SubjectionScreen } from "~/modules/declaration-representation";
-import { getCurrentYear, getReferenceYearFor } from "~/modules/domain";
+import {
+	getRepresentationResumeStep,
+	SubjectionScreen,
+} from "~/modules/declaration-representation";
+import {
+	getCurrentRepresentationCampaignYear,
+	getReferenceYearFor,
+} from "~/modules/domain";
 import {
 	clampRepresentationStep,
 	LAST_REPRESENTATION_STEP,
@@ -15,7 +21,7 @@ export const metadata: Metadata = {
 };
 
 export default async function RepresentationHomePage() {
-	const campaignYear = getCurrentYear();
+	const campaignYear = getCurrentRepresentationCampaignYear();
 	const year = getReferenceYearFor(campaignYear);
 
 	const { declaration, campaignOpen } = await api.representationDeclaration.get(
@@ -26,9 +32,9 @@ export default async function RepresentationHomePage() {
 		redirect(representationStepHref(LAST_REPRESENTATION_STEP));
 	}
 
-	const currentStep = declaration?.currentStep ?? 0;
-	if (currentStep >= 1) {
-		redirect(representationStepHref(clampRepresentationStep(currentStep)));
+	const resumeStep = declaration ? getRepresentationResumeStep(declaration) : 0;
+	if (resumeStep >= 1) {
+		redirect(representationStepHref(clampRepresentationStep(resumeStep)));
 	}
 
 	return (

@@ -45,6 +45,7 @@ export const AUDIT_ACTIONS = {
 	// ── Joint evaluation ───────────────────────────────────
 	JOINT_EVALUATION_UPLOAD_FILE: "joint_evaluation.upload_file",
 	JOINT_EVALUATION_GET_FILE: "joint_evaluation.get_file",
+	JOINT_EVALUATION_TRANSMITTED_ROUND: "joint_evaluation.transmitted_round",
 
 	FORMAL_NOTICE_JOINT_EVALUATION_UPLOAD_FILE:
 		"formal_notice_joint_evaluation.upload_file",
@@ -61,6 +62,13 @@ export const AUDIT_ACTIONS = {
 
 	// ── GIP MDS ────────────────────────────────────────────
 	GIP_MDS_IMPORT: "gip_mds.import",
+	/**
+	 * Manual re-import from the back-office. Kept apart from `GIP_MDS_IMPORT`,
+	 * which the daily CronJob writes: sharing the action let an operator's
+	 * manual import make a dead CronJob look fresh on the supervision screen
+	 * (#5197, review).
+	 */
+	GIP_MDS_MANUAL_IMPORT: "gip_mds.manual_import",
 
 	// ── Admin reads ───────────────────────────────────────
 	ADMIN_DECLARATIONS_SEARCH: "admin_declarations.search",
@@ -143,10 +151,13 @@ export const AUDIT_ACTIONS = {
 	PUBLIC_REFERENT_VIEW: "public_referents.view",
 
 	PUBLIC_DECLARATIONS_EXPORT: "public_declarations.export",
+	PUBLIC_REPRESENTATIONS_EXPORT: "public_representations.export",
 
 	// ── System / cron-triggered ────────────────────────────
 	SYSTEM_AUDIT_CLEANUP: "system.audit_cleanup",
 	SYSTEM_DECLARATION_CLEANUP: "system.declaration_cleanup",
+	SYSTEM_REMINDER_LOG_CLEANUP: "system.reminder_log_cleanup",
+	SYSTEM_USER_CLEANUP: "system.user_cleanup",
 } as const;
 
 export type AuditActionKey = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -188,6 +199,7 @@ export const AUDIT_ACTION_CATEGORIES: Record<AuditActionKey, AuditCategory> = {
 
 	[AUDIT_ACTIONS.JOINT_EVALUATION_UPLOAD_FILE]: "mutation",
 	[AUDIT_ACTIONS.JOINT_EVALUATION_GET_FILE]: "read_sensitive",
+	[AUDIT_ACTIONS.JOINT_EVALUATION_TRANSMITTED_ROUND]: "read_sensitive",
 
 	[AUDIT_ACTIONS.FORMAL_NOTICE_JOINT_EVALUATION_UPLOAD_FILE]: "mutation",
 	[AUDIT_ACTIONS.FORMAL_NOTICE_GET]: "read_sensitive",
@@ -200,6 +212,7 @@ export const AUDIT_ACTION_CATEGORIES: Record<AuditActionKey, AuditCategory> = {
 	[AUDIT_ACTIONS.PROFILE_UPDATE]: "mutation",
 
 	[AUDIT_ACTIONS.GIP_MDS_IMPORT]: "system",
+	[AUDIT_ACTIONS.GIP_MDS_MANUAL_IMPORT]: "system",
 
 	[AUDIT_ACTIONS.ADMIN_DECLARATIONS_SEARCH]: "read_sensitive",
 	[AUDIT_ACTIONS.ADMIN_DECLARATION_GET_BY_ID]: "read_sensitive",
@@ -258,7 +271,10 @@ export const AUDIT_ACTION_CATEGORIES: Record<AuditActionKey, AuditCategory> = {
 	[AUDIT_ACTIONS.PUBLIC_REFERENT_VIEW]: "public_search",
 
 	[AUDIT_ACTIONS.PUBLIC_DECLARATIONS_EXPORT]: "export",
+	[AUDIT_ACTIONS.PUBLIC_REPRESENTATIONS_EXPORT]: "export",
 
 	[AUDIT_ACTIONS.SYSTEM_AUDIT_CLEANUP]: "system",
 	[AUDIT_ACTIONS.SYSTEM_DECLARATION_CLEANUP]: "system",
+	[AUDIT_ACTIONS.SYSTEM_REMINDER_LOG_CLEANUP]: "system",
+	[AUDIT_ACTIONS.SYSTEM_USER_CLEANUP]: "system",
 };

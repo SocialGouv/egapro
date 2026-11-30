@@ -5,18 +5,23 @@ import {
 	NO_FILE_ALERT,
 	UNASSOCIATED_FILE_ALERT,
 } from "~/modules/cseOpinion/contentTypeColumns";
+import { opinionsSavedBeforeSecondDeclaration } from "~/modules/cseOpinion/opinionsStaleness";
 import {
 	deleteFileSchema,
 	saveOpinionsSchema,
 	setFileContentTypesSchema,
 } from "~/modules/cseOpinion/schemas";
 import { assembleCseOpinionRecap } from "~/modules/declarationPdf/buildCseOpinionRecapData";
-import { getCurrentYear } from "~/modules/domain";
+import {
+	getCurrentYear,
+	isSecondDeclarationResubmissionPending,
+} from "~/modules/domain";
 import {
 	createTRPCRouter,
 	declarationProcedure,
 	declarationWriteProcedure,
 } from "~/server/api/trpc";
+import type { DB } from "~/server/db";
 import {
 	cseOpinionFiles,
 	cseOpinions,
@@ -33,8 +38,8 @@ import {
 } from "~/server/services/cseRequiredContentTypes";
 import { deleteFile as deleteS3File, getFileSize } from "~/server/services/s3";
 import {
+	findLatestStatusEvent,
 	findTransmittedCseOpinions,
-	findTransmittedJointEvaluation,
 } from "./declarationHelpers";
 import {
 	applyActionOrRefuse,
@@ -46,6 +51,24 @@ import {
 
 const CSE_OPINION_UNAVAILABLE_ERROR =
 	"Les avis du CSE ne peuvent pas être transmis à cette étape de la démarche.";
+
+const SECOND_DECLARATION_RESUBMISSION_REQUIRED_ERROR =
+	"Votre seconde déclaration a été modifiée : transmettez-la à nouveau avant de transmettre les avis du CSE.";
+
+async function loadOpinionsStale(database: DB, declarationId: string) {
+	const [[declaration], submission] = await Promise.all([
+		database
+			.select({ draftUpdatedAt: declarations.cseOpinionDraftUpdatedAt })
+			.from(declarations)
+			.where(eq(declarations.id, declarationId))
+			.limit(1),
+		findLatestStatusEvent(database, declarationId, "second_declaration_submit"),
+	]);
+	return opinionsSavedBeforeSecondDeclaration({
+		draftUpdatedAt: declaration?.draftUpdatedAt ?? null,
+		secondDeclarationSubmittedAt: submission?.createdAt ?? null,
+	});
+}
 
 const JUSTIFICATION_OPINION_MISSING_ERROR =
 	"L'avis du CSE sur la justification des écarts et sa date doivent être renseignés.";
@@ -74,6 +97,33 @@ function assertRequiredContentTypesCovered(
 			message: getMissingOpinionMessage(missing, hasSecondDeclaration),
 		});
 	}
+}
+
+type StoredOpinion = {
+	declarationNumber: number;
+	type: string;
+	gapConsulted?: boolean | null;
+	opinion?: string | null;
+	opinionDate?: string | null;
+};
+
+function opinionFingerprint(row: StoredOpinion): string {
+	return [
+		row.declarationNumber,
+		row.type,
+		row.gapConsulted ?? null,
+		row.opinion ?? null,
+		row.opinionDate ?? null,
+	].join("|");
+}
+
+function sameOpinions(
+	a: readonly StoredOpinion[],
+	b: readonly StoredOpinion[],
+) {
+	if (a.length !== b.length) return false;
+	const fingerprints = new Set(b.map(opinionFingerprint));
+	return a.every((row) => fingerprints.has(opinionFingerprint(row)));
 }
 
 type JustificationOpinionInput = {
@@ -113,26 +163,25 @@ export const cseOpinionRouter = createTRPCRouter({
 				message: "Aucun avis du CSE transmis pour cette déclaration.",
 			});
 		}
-		const [recap, jointEvaluation] = await Promise.all([
-			assembleCseOpinionRecap(transmitted),
-			findTransmittedJointEvaluation(ctx.db, ctx.declarationId),
-		]);
-		return { ...recap, hasSubmittedJointEvaluation: jointEvaluation !== null };
+		return assembleCseOpinionRecap(transmitted);
 	}),
 
 	get: declarationProcedure.query(async ({ ctx }) => {
-		const rows = await ctx.db
-			.select({
-				declarationNumber: cseOpinions.declarationNumber,
-				type: cseOpinions.type,
-				opinion: cseOpinions.opinion,
-				opinionDate: cseOpinions.opinionDate,
-				gapConsulted: cseOpinions.gapConsulted,
-			})
-			.from(cseOpinions)
-			.where(eq(cseOpinions.declarationId, ctx.declarationId));
+		const [rows, opinionsStale] = await Promise.all([
+			ctx.db
+				.select({
+					declarationNumber: cseOpinions.declarationNumber,
+					type: cseOpinions.type,
+					opinion: cseOpinions.opinion,
+					opinionDate: cseOpinions.opinionDate,
+					gapConsulted: cseOpinions.gapConsulted,
+				})
+				.from(cseOpinions)
+				.where(eq(cseOpinions.declarationId, ctx.declarationId)),
+			loadOpinionsStale(ctx.db, ctx.declarationId),
+		]);
 
-		return { opinions: rows };
+		return { opinions: rows, opinionsStale };
 	}),
 
 	saveOpinions: declarationWriteProcedure
@@ -154,12 +203,16 @@ export const cseOpinionRouter = createTRPCRouter({
 							secondDeclJustificationRequired,
 						)
 					: null;
-				await tx
-					.update(declarations)
-					.set({ cseOpinionDraftUpdatedAt: new Date() })
-					.where(eq(declarations.id, ctx.declarationId));
-				await tx
-					.delete(cseOpinions)
+
+				const existing = await tx
+					.select({
+						declarationNumber: cseOpinions.declarationNumber,
+						type: cseOpinions.type,
+						gapConsulted: cseOpinions.gapConsulted,
+						opinion: cseOpinions.opinion,
+						opinionDate: cseOpinions.opinionDate,
+					})
+					.from(cseOpinions)
 					.where(eq(cseOpinions.declarationId, ctx.declarationId));
 
 				const rows: (typeof cseOpinions.$inferInsert)[] = [];
@@ -196,8 +249,17 @@ export const cseOpinionRouter = createTRPCRouter({
 					});
 				}
 
-				await tx.insert(cseOpinions).values(rows);
 				await pruneStaleContentTypeAssociations(tx, ctx.declarationId);
+				if (sameOpinions(existing, rows)) return;
+
+				await tx
+					.update(declarations)
+					.set({ cseOpinionDraftUpdatedAt: new Date() })
+					.where(eq(declarations.id, ctx.declarationId));
+				await tx
+					.delete(cseOpinions)
+					.where(eq(cseOpinions.declarationId, ctx.declarationId));
+				await tx.insert(cseOpinions).values(rows);
 			});
 
 			return { success: true };
@@ -221,14 +283,17 @@ export const cseOpinionRouter = createTRPCRouter({
 
 		// Object size is not persisted on the file row; read it from S3 (best
 		// effort, in parallel). A failed HEAD yields a null size, never a 500.
-		const filesWithSize = await Promise.all(
-			rows.map(async ({ filePath, ...file }) => ({
-				...file,
-				fileSize: await getFileSize(filePath),
-			})),
-		);
+		const [filesWithSize, opinionsStale] = await Promise.all([
+			Promise.all(
+				rows.map(async ({ filePath, ...file }) => ({
+					...file,
+					fileSize: await getFileSize(filePath),
+				})),
+			),
+			loadOpinionsStale(ctx.db, ctx.declarationId),
+		]);
 
-		return { files: filesWithSize };
+		return { files: filesWithSize, opinionsStale };
 	}),
 
 	getFileContentTypes: declarationProcedure.query(async ({ ctx }) => {
@@ -316,6 +381,11 @@ export const cseOpinionRouter = createTRPCRouter({
 				ctx.siren,
 				getCurrentYear(),
 			);
+			if (isSecondDeclarationResubmissionPending(declaration))
+				throw new TRPCError({
+					code: "PRECONDITION_FAILED",
+					message: SECOND_DECLARATION_RESUBMISSION_REQUIRED_ERROR,
+				});
 			const [opinionCount, fileRows, existingAssociations] = await Promise.all([
 				tx
 					.select({ count: sql<number>`count(*)::int` })

@@ -1,15 +1,26 @@
 import "server-only";
 
-import { and, desc, eq, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
+import {
+	type AnyColumn,
+	and,
+	desc,
+	eq,
+	inArray,
+	isNull,
+	ne,
+	type SQL,
+	sql,
+} from "drizzle-orm";
 
 import {
 	DEMARCHE_LIFECYCLE_STATUSES,
+	type DeclarationFsmStatus,
 	type DemarcheLifecycleStatus,
 	TRANSMISSION_EVENT_TYPES,
 	type TransmissionEventType,
 } from "~/modules/domain";
 import type { DB } from "./index";
-import { declarationStatusHistory, declarations } from "./schema";
+import { companies, declarationStatusHistory, declarations } from "./schema";
 
 type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
 type DbOrTx = DB | Tx;
@@ -36,6 +47,14 @@ export function complianceProcessCompletedCondition() {
 /** Drizzle condition mirroring `isCancelled` (negated): the declaration is not cancelled. */
 export function notCancelledCondition() {
 	return isNull(declarations.cancelledAt);
+}
+
+// SQL mirror of `resolveCseAnswerForYear`: a submitted year's snapshot wins over
+// the live company value, which is why `companies` must be joined.
+export function cseAnswerForYear(): SQL<boolean | null> {
+	return sql<
+		boolean | null
+	>`coalesce(${declarations.hasCse}, ${companies.hasCse})`;
 }
 
 // postgres.js hands raw SQL timestamps back as strings: the column type metadata is lost in a subquery or a CASE.
@@ -103,8 +122,32 @@ export function lastTransmissionAt(): SQL<Date | null> {
 	return latestHistoryEventAt(TRANSMISSION_EVENT_TYPES).mapWith(toDate);
 }
 
+/**
+ * SQL mirror of `getDemarcheCompletedAt`: the completion date, or `NULL` once
+ * the démarche was re-opened (a `demarche_reopened` event more recent than the
+ * latest `demarche_complete`). A completion wins a timestamp tie, since the
+ * same transaction can re-open and complete again when the new path ends the
+ * démarche.
+ */
+export function currentDemarcheCompletedAt(
+	declarationId: SQL | AnyColumn = declarations.id,
+): SQL<Date | null> {
+	return sql<Date | null>`(
+		SELECT MAX(c.created_at)
+		FROM ${declarationStatusHistory} c
+		WHERE c.declaration_id = ${declarationId}
+		AND c.event_type = 'demarche_complete'
+		AND NOT EXISTS (
+			SELECT 1 FROM ${declarationStatusHistory} r
+			WHERE r.declaration_id = ${declarationId}
+			AND r.event_type = 'demarche_reopened'
+			AND r.created_at > c.created_at
+		)
+	)`.mapWith(toDate);
+}
+
 export function demarcheCompletedAt(): SQL<Date | null> {
-	return latestHistoryEventAt(["demarche_complete"]).mapWith(toDate);
+	return currentDemarcheCompletedAt(declarations.id);
 }
 
 export type LastTransmissionEvent = {
@@ -133,7 +176,7 @@ export function demarcheStatusDate(): SQL<Date | null> {
 	return demarcheLifecycleCase({
 		draft: sql`${declarations.createdAt}`,
 		in_progress: latestHistoryEventAt(TRANSMISSION_EVENT_TYPES),
-		completed: latestHistoryEventAt(["demarche_complete"]),
+		completed: currentDemarcheCompletedAt(),
 		cancelled: sql`(${declarations.cancelledAt} AT TIME ZONE 'UTC')`,
 	}).mapWith(toDate);
 }
@@ -192,18 +235,71 @@ function currentDeclarationOrder() {
  * `DESC` place les NULL en tête : `nulls last` renvoie les lignes sans date au
  * fond, là où « la plus récente » les attend.
  */
+export type CurrentDeclarationForWrite = {
+	id: string;
+	status: typeof declarations.$inferSelect.status;
+	draft: unknown;
+	draftUpdatedAt: Date | null;
+};
+
+async function resolveCurrentDeclarationRow(
+	db: DbOrTx,
+	siren: string,
+	year: number,
+) {
+	const rows = await db
+		.select({
+			id: declarations.id,
+			hasCse: declarations.hasCse,
+			status: declarations.status,
+			draft: declarations.draft,
+			draftUpdatedAt: declarations.draftUpdatedAt,
+		})
+		.from(declarations)
+		.where(currentDeclarationFilter(siren, year))
+		.orderBy(...currentDeclarationOrder())
+		.limit(1);
+	return rows[0] ?? null;
+}
+
 export async function resolveCurrentDeclarationId(
 	db: DbOrTx,
 	siren: string,
 	year: number,
 ): Promise<string | null> {
-	const rows = await db
-		.select({ id: declarations.id })
-		.from(declarations)
-		.where(currentDeclarationFilter(siren, year))
-		.orderBy(...currentDeclarationOrder())
-		.limit(1);
-	return rows[0]?.id ?? null;
+	const row = await resolveCurrentDeclarationRow(db, siren, year);
+	return row?.id ?? null;
+}
+
+/**
+ * The CSE facts of the year's current declaration, for readers that must not
+ * create a draft: the per-year answer beats the live company one, and the
+ * completed démarche is what freezes it.
+ *
+ * Resolved through the same row as `resolveCurrentDeclarationId`, so a guard
+ * and the mutation it duplicates can never disagree about which year they read.
+ */
+export async function resolveCurrentDeclarationCseState(
+	db: DbOrTx,
+	siren: string,
+	year: number,
+): Promise<{ hasCse: boolean | null; status: DeclarationFsmStatus } | null> {
+	const row = await resolveCurrentDeclarationRow(db, siren, year);
+	if (!row) return null;
+	return { hasCse: row.hasCse, status: row.status };
+}
+
+/**
+ * Le brouillon étagé que `/api/upload` lit et écrit, résolu par la même ligne
+ * que `resolveCurrentDeclarationId` : le garde de verrou et l'écriture qu'il
+ * protège ne peuvent pas désigner deux déclarations différentes.
+ */
+export async function resolveCurrentDeclarationForWrite(
+	db: DbOrTx,
+	siren: string,
+	year: number,
+): Promise<CurrentDeclarationForWrite | null> {
+	return resolveCurrentDeclarationRow(db, siren, year);
 }
 
 export type ExportDeclarationResolution = {

@@ -4,7 +4,6 @@ import ExcelJS from "exceljs";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { AUDIT_ACTIONS } from "~/modules/audit";
-import { toCsvField } from "~/modules/domain";
 import type {
 	PublicCompanySource,
 	PublicDeclarationDTO,
@@ -16,6 +15,7 @@ import {
 	PUBLIC_API_EXPORT_HEADERS,
 	parsePublicSearchInput,
 	publicDeclarationColumns,
+	toPublicCsv,
 	toPublicDeclaration,
 } from "~/modules/public-api";
 import { withAuditedRoute } from "~/server/audit/withAuditedRoute";
@@ -206,21 +206,13 @@ function textExportResponse(
 				? {
 						...PUBLIC_API_EXPORT_HEADERS,
 						"Content-Type": "text/csv; charset=utf-8",
-						"Content-Disposition": `attachment; filename="${year === undefined ? "index-egapro-remunerations" : `Indicateurs_remuneration_${year}`}.csv"`,
+						"Content-Disposition": `attachment; filename="${year === undefined ? "indicateurs-remuneration" : `Indicateurs_remuneration_${year}`}.csv"`,
 					}
 				: {
 						...PUBLIC_API_EXPORT_HEADERS,
 						"Content-Type": "application/json",
 					},
 	});
-}
-
-function formatCsv(rows: PublicDeclarationDTO[]): string {
-	const header = CSV_COLUMNS.map(({ header }) => toCsvField(header)).join(";");
-	const dataRows = rows.map((row) =>
-		CSV_COLUMNS.map(({ key }) => toCsvField(row[key])).join(";"),
-	);
-	return [header, ...dataRows].join("\n");
 }
 
 async function formatWorkbook(
@@ -321,7 +313,7 @@ export const GET = withAuditedRoute(
 					if (rows instanceof Response) return rows;
 					const data = rows.map(toPublicDTO);
 					return format === "csv"
-						? formatCsv(data)
+						? toPublicCsv(CSV_COLUMNS, data)
 						: JSON.stringify({ data, count: data.length });
 				},
 			);

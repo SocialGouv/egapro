@@ -3,16 +3,26 @@ import "server-only";
 import { and, count, eq, sql } from "drizzle-orm";
 
 import { MAX_CSE_FILES } from "~/modules/cseOpinion/types";
+import type { StagedJointUpload } from "~/modules/declaration-remuneration/shared/draft/staged";
+import {
+	type DeclarationFsmStatus,
+	isJointEvaluationWritable,
+} from "~/modules/domain";
 import {
 	ALLOWED_UPLOAD_MIME_TYPES,
 	type FlowType,
 	UPLOAD_REQUEST_TIMEOUT_MS,
 } from "~/modules/shared/uploadConfig";
+import { loadLastTransmission } from "~/server/api/routers/statusHistoryHelpers";
 import { db } from "~/server/db";
-import { resolveCurrentDeclarationId } from "~/server/db/declarationConditions";
+import {
+	type CurrentDeclarationForWrite,
+	resolveCurrentDeclarationForWrite,
+} from "~/server/db/declarationConditions";
 import { declarations, files } from "~/server/db/schema";
 
 import { getRequiredContentTypes } from "./cseRequiredContentTypes";
+import { writeStagedJointUpload } from "./declarationDraftStaging";
 import { handleStreamingUpload, type UploadFailureReason } from "./fileUpload";
 import { isFormalNoticeAvailableFor } from "./formalNoticeExposure";
 import { deleteFile as deleteS3File } from "./s3";
@@ -24,6 +34,7 @@ export type PipelineFailureReason =
 	| "not_found"
 	| "max_files"
 	| "formal_notice_unavailable"
+	| "joint_evaluation_unavailable"
 	| "server_error";
 
 type SuccessResult = {
@@ -74,7 +85,8 @@ export type UploadPipelineInput = {
  *   4. On a clean scan, insert the `files` row in a transaction that also
  *      applies the flow-specific write semantics:
  *        - `cse_opinion`: re-check the file count inside the tx, then insert.
- *        - `joint_evaluation`: delete any existing row, then insert (upsert).
+ *        - `joint_evaluation`: re-check the deposit window under the row lock,
+ *          then delete any existing row and insert (upsert).
  *   5. If the DB write fails *after* the S3 commit, best-effort
  *      {@link deleteS3File} the newly-committed object so no orphan blob is
  *      left behind, and surface the failure as `server_error` with a
@@ -111,6 +123,16 @@ export async function runUploadPipeline(
 			error:
 				"Le dépôt du rapport de l'évaluation conjointe suite à une mise en demeure n'est pas ouvert pour cette démarche.",
 		};
+	}
+
+	if (input.flowType === "joint_evaluation") {
+		const [status, lastTransmission] = await Promise.all([
+			readDeclarationStatus(db, declaration.id),
+			loadLastTransmission(db, declaration.id),
+		]);
+		if (!isJointEvaluationWritable(status, lastTransmission)) {
+			return jointEvaluationUnavailable();
+		}
 	}
 
 	if (input.flowType === "cse_opinion") {
@@ -150,6 +172,45 @@ export async function runUploadPipeline(
 	// S3 object is now committed. Any failure from here on must trigger a
 	// compensating delete to avoid orphan blobs.
 	try {
+		// A closed démarche keeps its transmitted report readable until the
+		// déposant transmits again: the re-upload is staged in the draft and only
+		// promoted by `submitJointEvaluation`.
+		//
+		// The status and the draft are re-read under the row lock: the snapshot
+		// resolved before the stream is stale by now (the démarche can be
+		// re-opened, or another tab can save the second-declaration draft or the
+		// CSE opinion during a slow upload), and merging into it would silently
+		// drop that concurrent save.
+		const staging =
+			input.flowType === "joint_evaluation"
+				? await stageJointUploadUnderLock({
+						declarationId: declaration.id,
+						upload: {
+							fileId: streamResult.fileId,
+							fileName: input.fileName,
+							filePath: streamResult.key,
+							uploadedAt: new Date().toISOString(),
+						},
+					})
+				: ({ staged: false } as const);
+		if (staging.staged) {
+			const replacedStagedPath = staging.replacedStagedPath;
+			if (replacedStagedPath) {
+				void deleteS3File(replacedStagedPath).catch((err) => {
+					console.error(
+						"[uploadPipeline] best-effort delete of replaced staged file failed",
+						{ filePath: replacedStagedPath, err },
+					);
+				});
+			}
+			return {
+				ok: true,
+				fileId: streamResult.fileId,
+				fileName: input.fileName,
+				filePath: streamResult.key,
+			};
+		}
+
 		const { fileId, replacedFilePath } = await commitFileRow({
 			declarationId: declaration.id,
 			flowType: input.flowType,
@@ -187,6 +248,11 @@ export async function runUploadPipeline(
 			};
 		}
 
+		if (dbError instanceof JointEvaluationUnavailableError) {
+			const s3Cleanup = await compensateS3Commit(streamResult.key);
+			return { ...jointEvaluationUnavailable(), s3Cleanup };
+		}
+
 		console.error("[uploadPipeline] DB write failed after S3 commit", dbError);
 		const s3Cleanup = await compensateS3Commit(streamResult.key);
 
@@ -201,6 +267,15 @@ export async function runUploadPipeline(
 
 function formatMaxFilesError(quota: number): string {
 	return `Vous avez atteint la limite de ${quota} fichier${quota > 1 ? "s" : ""}. Supprimez-en un avant d'en ajouter un nouveau.`;
+}
+
+function jointEvaluationUnavailable(): FailureResult {
+	return {
+		ok: false,
+		reason: "joint_evaluation_unavailable",
+		error:
+			"Le dépôt du rapport de l'évaluation conjointe n'est pas ouvert pour cette démarche.",
+	};
 }
 
 // The S3 object was already committed before the failure, so every failure
@@ -221,9 +296,79 @@ async function compensateS3Commit(key: string): Promise<"ok" | "failed"> {
 async function findCurrentDeclaration(
 	siren: string,
 	year: number,
-): Promise<{ id: string } | null> {
-	const id = await resolveCurrentDeclarationId(db, siren, year);
-	return id === null ? null : { id };
+): Promise<CurrentDeclarationForWrite | null> {
+	return resolveCurrentDeclarationForWrite(db, siren, year);
+}
+
+type StageJointUploadInput = {
+	declarationId: string;
+	upload: StagedJointUpload;
+};
+
+type StageJointUploadResult =
+	| { staged: true; replacedStagedPath: string | null }
+	| { staged: false };
+
+/**
+ * Stages a joint-evaluation report only if the démarche is still closed *at
+ * commit time*, and merges into the draft read under the row lock.
+ *
+ * The declaration row resolved before the stream cannot be reused: a slow
+ * upload gives a concurrent tab time to save the second-declaration draft or
+ * the CSE opinion, and to re-open or finalize the démarche. Merging the stale
+ * snapshot would overwrite that save. When the status is no longer
+ * `demarche_completed`, the caller falls back to the transmitted-file upsert.
+ */
+async function stageJointUploadUnderLock(
+	input: StageJointUploadInput,
+): Promise<StageJointUploadResult> {
+	return db.transaction(async (tx) => {
+		const [locked] = await tx
+			.select({
+				status: declarations.status,
+				draft: declarations.draft,
+				draftUpdatedAt: declarations.draftUpdatedAt,
+			})
+			.from(declarations)
+			.where(eq(declarations.id, input.declarationId))
+			.for("update")
+			.limit(1);
+
+		if (!locked || locked.status !== "demarche_completed") {
+			return { staged: false };
+		}
+
+		// The deposit window is re-read under the same lock: a concurrent CSE
+		// opinion finalization during the stream closes it, and the report must
+		// not land in the draft after the deadline (#4982).
+		const lastTransmission = await loadLastTransmission(
+			tx,
+			input.declarationId,
+		);
+		if (!isJointEvaluationWritable(locked.status, lastTransmission)) {
+			throw new JointEvaluationUnavailableError();
+		}
+
+		const replacedStagedPath = await writeStagedJointUpload(
+			tx,
+			input.declarationId,
+			locked,
+			input.upload,
+		);
+		return { staged: true, replacedStagedPath };
+	});
+}
+
+async function readDeclarationStatus(
+	client: Pick<typeof db, "select">,
+	declarationId: string,
+): Promise<DeclarationFsmStatus | null> {
+	const [row] = await client
+		.select({ status: declarations.status })
+		.from(declarations)
+		.where(eq(declarations.id, declarationId))
+		.limit(1);
+	return row?.status ?? null;
 }
 
 async function countFilesByType(
@@ -288,6 +433,19 @@ async function commitFileRow(
 			.where(eq(declarations.id, input.declarationId))
 			.for("update")
 			.limit(1);
+
+		// The deposit window is re-read under the same lock: the pre-check ran
+		// before the stream, which can take minutes, and a concurrent CSE
+		// finalization (or any FSM transition) may have closed it since (#4982).
+		if (input.flowType === "joint_evaluation") {
+			const [status, lastTransmission] = await Promise.all([
+				readDeclarationStatus(tx, input.declarationId),
+				loadLastTransmission(tx, input.declarationId),
+			]);
+			if (!isJointEvaluationWritable(status, lastTransmission)) {
+				throw new JointEvaluationUnavailableError();
+			}
+		}
 
 		let replacedFilePath: string | null = null;
 
@@ -361,6 +519,18 @@ export class MaxFilesReachedError extends Error {
 	constructor(quota: number) {
 		super("Max files reached (race condition)");
 		this.quota = quota;
+	}
+}
+
+/**
+ * Thrown inside the DB transaction when the joint-evaluation deposit window
+ * closed between the pre-check and the commit — the stream outlived the state
+ * it started in. The caller compensates the already-committed S3 object and
+ * surfaces the same refusal as the pre-check.
+ */
+class JointEvaluationUnavailableError extends Error {
+	constructor() {
+		super("Joint evaluation deposit is not writable anymore");
 	}
 }
 

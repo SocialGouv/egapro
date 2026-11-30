@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 
 import { Confirmation } from "~/modules/declaration-representation";
 import {
-	getCurrentYear,
+	getCurrentRepresentationCampaignYear,
 	getReferenceYearFor,
 	isRepresentationDeclarationSubmitted,
 } from "~/modules/domain";
@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 };
 
 export default async function RepresentationConfirmationPage() {
-	const campaignYear = getCurrentYear();
+	const campaignYear = getCurrentRepresentationCampaignYear();
 	const year = getReferenceYearFor(campaignYear);
 
 	const [session, { declaration }] = await Promise.all([
@@ -27,13 +27,19 @@ export default async function RepresentationConfirmationPage() {
 		api.representationDeclaration.get({ year }),
 	]);
 
-	if (!isRepresentationDeclarationSubmitted(declaration?.status)) {
+	if (
+		!declaration ||
+		!isRepresentationDeclarationSubmitted(declaration.status)
+	) {
 		redirect(representationStepHref(LAST_REPRESENTATION_STEP));
 	}
+
+	const company = await api.company.get({ siren: declaration.siren });
 
 	return (
 		<Confirmation
 			campaignYear={campaignYear}
+			companyName={company.name}
 			email={session?.user?.email ?? null}
 			referenceYear={year}
 		/>

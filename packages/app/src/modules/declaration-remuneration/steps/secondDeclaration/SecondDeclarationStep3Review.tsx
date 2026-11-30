@@ -3,6 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef } from "react";
 import common from "~/modules/declaration-remuneration/shared/common.module.scss";
+import {
+	markDeclarationTransmissionSuccess,
+	markSecondDeclarationTransmissionSuccess,
+} from "~/modules/declaration-remuneration/shared/declarationSuccessFlash";
 import { FormActions } from "~/modules/declaration-remuneration/shared/FormActions";
 import { SavedIndicator } from "~/modules/declaration-remuneration/shared/SavedIndicator";
 import { SubmitDeclarationModal } from "~/modules/declaration-remuneration/shared/SubmitDeclarationModal";
@@ -10,9 +14,12 @@ import { getSubmissionErrorMessage } from "~/modules/declaration-remuneration/sh
 import { useRefreshAfterSubmissionError } from "~/modules/declaration-remuneration/shared/useRefreshAfterSubmissionError";
 import type { EmployeeCategoryRow } from "~/modules/declaration-remuneration/types";
 import {
+	type CompliancePathValue,
 	type DeclarationFsmStatus,
 	hasHighGap,
+	isCseAnswerLocked,
 	isSecondDeclarationWritable,
+	type LastTransmission,
 } from "~/modules/domain";
 import {
 	getCurrentStageHref,
@@ -21,7 +28,6 @@ import {
 import { COMPLIANCE_PATH, complianceStepHref } from "~/modules/routes";
 import { getDsfrModal, SUBMIT_LABEL } from "~/modules/shared";
 import { api } from "~/trpc/react";
-import { markDeclarationTransmissionSuccess } from "../../shared/declarationSuccessFlash";
 import { GapBadge } from "../../shared/GapValueBadge";
 import stepStyles from "../Step6Review.module.scss";
 import { CardTitle } from "../step6/CardTitle";
@@ -37,6 +43,9 @@ type Props = {
 	secondDeclarationCategories: EmployeeCategoryRow[];
 	siren: string;
 	status: DeclarationFsmStatus | null;
+	firstDeclarationPathChoice: CompliancePathValue | null;
+	secondDeclarationPathChoice: CompliancePathValue | null;
+	lastTransmission: LastTransmission | null;
 };
 
 export function SecondDeclarationStep3Review({
@@ -47,10 +56,18 @@ export function SecondDeclarationStep3Review({
 	secondDeclarationCategories,
 	siren,
 	status,
+	firstDeclarationPathChoice,
+	secondDeclarationPathChoice,
+	lastTransmission,
 }: Props) {
 	const router = useRouter();
 	const modalRef = useRef<HTMLDialogElement>(null);
-	const isWritable = isSecondDeclarationWritable(status);
+	const isWritable = isSecondDeclarationWritable({
+		status,
+		firstDeclarationPathChoice,
+		secondDeclarationPathChoice,
+		lastTransmission,
+	});
 	const submissionAttemptFingerprintRef = useRef(
 		secondDeclarationSubmissionCount,
 	);
@@ -76,15 +93,28 @@ export function SecondDeclarationStep3Review({
 			getDsfrModal(modalRef.current)?.conceal();
 		}
 	}, []);
+	const utils = api.useUtils();
 	const completeSubmission = useCallback(() => {
 		closeModal();
+		// The server purges the CSE draft slice on a resubmission; the cached
+		// copy would otherwise rehydrate the next step with deleted values.
+		utils.declarationDraft.get.setData({ siren, year: declarationYear }, null);
 		if (gapsExist) {
 			markDeclarationTransmissionSuccess();
 			router.push(COMPLIANCE_PATH);
 		} else {
+			if (cseOpinionRequired) markSecondDeclarationTransmissionSuccess();
 			router.push(getPostComplianceDestination(cseOpinionRequired));
 		}
-	}, [closeModal, cseOpinionRequired, gapsExist, router]);
+	}, [
+		closeModal,
+		cseOpinionRequired,
+		declarationYear,
+		gapsExist,
+		router,
+		siren,
+		utils,
+	]);
 	const refreshAfterSubmissionError = useRefreshAfterSubmissionError();
 	const mutation = api.declaration.submitSecondDeclaration.useMutation({
 		networkMode: "always",
@@ -138,10 +168,12 @@ export function SecondDeclarationStep3Review({
 			<p className={`fr-mb-0 ${stepStyles.intro}`}>
 				Vérifiez que toutes les informations sont correctes avant de transmettre
 				votre seconde déclaration de l&apos;indicateur par catégorie
-				d&apos;emplois aux services du ministère chargé du travail.
+				d&apos;emplois aux services du ministre chargé du travail.
 			</p>
 
-			<h2 className="fr-h5 fr-mb-0">Indicateur par catégorie d&apos;emplois</h2>
+			<h2 className="fr-h5 fr-mb-0">
+				Indicateurs par catégorie d&apos;emplois
+			</h2>
 
 			<div className={stepStyles.card}>
 				<CardTitle tooltipId="tooltip-second-decl-categories">
@@ -193,10 +225,22 @@ export function SecondDeclarationStep3Review({
 
 			<SecondDeclarationNextSteps
 				cseApplicable={cseApplicable}
+				cseLocked={isCseAnswerLocked(status)}
 				cseOpinionRequired={cseOpinionRequired}
 				hasGapsAboveThreshold={gapsExist}
 				siren={siren}
 			/>
+
+			{isWritable && status === "awaiting_cse_opinion" ? (
+				<div className="fr-alert fr-alert--warning">
+					<h2 className="fr-alert__title">Les avis du CSE seront supprimés</h2>
+					<p>
+						En transmettant cette nouvelle version de votre seconde déclaration,
+						vous supprimez les avis et les fichiers du CSE déjà préparés. Vous
+						devrez les saisir à nouveau sur ces données.
+					</p>
+				</div>
+			) : null}
 
 			<FormActions
 				className="fr-mt-0"

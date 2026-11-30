@@ -1,7 +1,10 @@
 import { render, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import type { DeclarationDisplayContext } from "~/modules/domain";
+import type {
+	DeclarationDisplayContext,
+	LastTransmission,
+} from "~/modules/domain";
 import { getDefaultCampaignDeadlines } from "~/modules/domain";
 import type { PanelVariant } from "../DeclarationProcessPanel";
 import { DeclarationProcessPanel } from "../DeclarationProcessPanel";
@@ -64,6 +67,7 @@ const BASE_PROPS = {
 	ctaHref: "/declaration-remuneration?siren=532847196",
 	lockedByOther: false,
 	lockHolder: null as LockHolder | null,
+	lastTransmission: null as LastTransmission | null,
 };
 
 function renderPanel(
@@ -407,7 +411,7 @@ describe("DeclarationProcessPanel", () => {
 		it("exposes a Modifier link for the CSE opinion step", () => {
 			const { dialog } = renderPanel("closed");
 			const modifyLinks = dialog.querySelectorAll<HTMLAnchorElement>(
-				'a[href*="/avis-cse/etape/2"]',
+				'a[href*="/avis-cse/etape/1"]',
 			);
 			expect(modifyLinks.length).toBeGreaterThan(0);
 			expect(modifyLinks[0]).toHaveTextContent("Modifier");

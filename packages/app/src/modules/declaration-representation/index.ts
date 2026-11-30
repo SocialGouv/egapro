@@ -2,6 +2,7 @@ export { Confirmation } from "./Confirmation";
 export { DeclarationLayout } from "./DeclarationLayout";
 export { RepresentationConsultation } from "./RepresentationConsultation";
 export { RepresentationPlayground } from "./RepresentationPlayground";
+export { getRepresentationResumeStep } from "./resumeStep";
 export { StepPageClient } from "./StepPageClient";
 export { Stepper } from "./Stepper";
 export { SubjectionScreen } from "./SubjectionScreen";
@@ -38,7 +39,10 @@ export {
 	parsePercentInput,
 } from "./shared/PercentagePairFields";
 export type { RepresentationDeclarationSnapshot } from "./shared/submittedDraft";
-export { representationDraftFromDeclaration } from "./shared/submittedDraft";
+export {
+	representationDraftFromDeclaration,
+	representationTransmittedDraftFromDeclaration,
+} from "./shared/submittedDraft";
 export type { StepDefinition } from "./steps";
 export {
 	getNextStep,

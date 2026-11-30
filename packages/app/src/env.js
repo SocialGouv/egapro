@@ -115,17 +115,17 @@ export const env = createEnv({
 		// in NO .kontinuous env config, so the route stays 404 in preproduction
 		// and production regardless of NODE_ENV.
 		EGAPRO_E2E_CLOCK: literalBooleanFlag(),
-		// E2E-only admin two-factor seam (issue #4467). ProConnect's integration
-		// platform advertises `eidas1-mfa`, but the FIA1V2 test identity has no
-		// second factor a headless run can present, so the suite could never obtain
-		// a backoffice session once #4461 started demanding one. With this flag on,
-		// a sign-in that reached the app on a loopback host is dated as if
-		// ProConnect had returned the MFA level.
+		// E2E-only MFA seam (issues #4467 and #4961). Since #4961 every sign-in
+		// demands a second factor (`eidas0-mfa` for declarants, `eidas2` for the
+		// backoffice), but the FIA1V2 test identity has no second factor a
+		// headless run can present. With this flag on, a sign-in that reached the
+		// app on a loopback host is accepted and dated as if ProConnect had
+		// returned the required level.
 		//
 		// Declared in NO .kontinuous env config — `e2eFlagsAbsentFromDeployConfig`
 		// fails the build if that ever changes — and the seam additionally demands
 		// a loopback host, a barrier no configuration can grant a deployed pod.
-		EGAPRO_E2E_ADMIN_MFA: literalBooleanFlag(),
+		EGAPRO_E2E_MFA: literalBooleanFlag(),
 		// Pins the campaign year of a manual recette environment; refused at boot outside dev builds (guard below).
 		EGAPRO_RECETTE_CAMPAIGN_YEAR: z
 			.string()
@@ -150,20 +150,6 @@ export const env = createEnv({
 			.optional()
 			.default("true")
 			.transform((value) => value === "true"),
-		// Audit log (issue #3174) — retention thresholds (CNIL: 6 months for
-		// access logs, 12 months for security logs). Consumed directly by the
-		// audit-cleanup CronJob (packages/app/scripts/audit-cleanup.ts, issue
-		// #3268) — no HTTP trigger in play anymore.
-		EGAPRO_AUDIT_RETENTION_SHORT_DAYS: z.coerce
-			.number()
-			.int()
-			.positive()
-			.default(180),
-		EGAPRO_AUDIT_RETENTION_LONG_DAYS: z.coerce
-			.number()
-			.int()
-			.positive()
-			.default(365),
 		// Retention (years) for declaration data, consumed by the
 		// declaration-cleanup CronJob (packages/app/scripts/declaration-cleanup.ts,
 		// issue #3134). Default 6 (durée légale retenue). The .max(50) guard catches
@@ -182,6 +168,12 @@ export const env = createEnv({
 		// The handler reads process.env.VALKEY_URL directly (it runs outside
 		// the app module graph), but we declare it here for validation and docs.
 		VALKEY_URL: z.url().optional(),
+		// Traces sampling for the server and edge runtimes (0 = off, 1 = every
+		// transaction). Optional: the default is 0.1 in production and 1
+		// elsewhere, resolved in `~/modules/observability` (#5199). Server-only
+		// on purpose — the browser bundle keeps the same production/non-production
+		// default, and exposing a sampling knob there would buy nothing.
+		SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).optional(),
 		// Optional comma-separated API tokens. Recognised tokens receive the
 		// documented higher public-API quota; anonymous access remains available.
 		EGAPRO_PUBLIC_API_TOKENS: z.string().optional().default(""),
@@ -192,6 +184,17 @@ export const env = createEnv({
 			.default(
 				"https://jira-mcas.atlassian.net/servicedesk/customer/portal/97",
 			),
+		// Freshness threshold of the back-office supervision screen. A probe
+		// whose last check is older reads "inconnu" instead of a stale colour.
+		// The grace period covers one worker cycle plus its own margin.
+		HEALTHCHECK_STALE_AFTER_SECONDS: z.coerce
+			.number()
+			.int()
+			.positive()
+			.default(300),
+		// Optional: the "Tableaux de bord Grafana" link is hidden when unset, so
+		// an environment without a Grafana instance never shows a dead link.
+		EGAPRO_GRAFANA_URL: z.string().url().optional(),
 	},
 
 	/**
@@ -254,20 +257,20 @@ export const env = createEnv({
 		MATOMO_API_TOKEN: process.env.MATOMO_API_TOKEN,
 		MATOMO_API_URL: process.env.MATOMO_API_URL,
 		EGAPRO_E2E_CLOCK: process.env.EGAPRO_E2E_CLOCK,
-		EGAPRO_E2E_ADMIN_MFA: process.env.EGAPRO_E2E_ADMIN_MFA,
+		EGAPRO_E2E_MFA: process.env.EGAPRO_E2E_MFA,
 		EGAPRO_RECETTE_CAMPAIGN_YEAR: process.env.EGAPRO_RECETTE_CAMPAIGN_YEAR,
 		ADMIN_EMAILS: process.env.ADMIN_EMAILS,
 		EGAPRO_ADMIN_REQUIRE_PUBLIC_AGENT:
 			process.env.EGAPRO_ADMIN_REQUIRE_PUBLIC_AGENT,
-		EGAPRO_AUDIT_RETENTION_SHORT_DAYS:
-			process.env.EGAPRO_AUDIT_RETENTION_SHORT_DAYS,
-		EGAPRO_AUDIT_RETENTION_LONG_DAYS:
-			process.env.EGAPRO_AUDIT_RETENTION_LONG_DAYS,
 		EGAPRO_DECLARATION_RETENTION_YEARS:
 			process.env.EGAPRO_DECLARATION_RETENTION_YEARS,
 		VALKEY_URL: process.env.VALKEY_URL,
+		SENTRY_TRACES_SAMPLE_RATE: process.env.SENTRY_TRACES_SAMPLE_RATE,
 		EGAPRO_PUBLIC_API_TOKENS: process.env.EGAPRO_PUBLIC_API_TOKENS,
 		SUPPORT_JIRA_URL: process.env.SUPPORT_JIRA_URL,
+		HEALTHCHECK_STALE_AFTER_SECONDS:
+			process.env.HEALTHCHECK_STALE_AFTER_SECONDS,
+		EGAPRO_GRAFANA_URL: process.env.EGAPRO_GRAFANA_URL,
 		NEXT_PUBLIC_EGAPRO_ENV: process.env.NEXT_PUBLIC_EGAPRO_ENV,
 		NEXT_PUBLIC_DEV_FILL_ENABLED: process.env.NEXT_PUBLIC_DEV_FILL_ENABLED,
 		NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN,

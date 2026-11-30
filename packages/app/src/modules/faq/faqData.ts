@@ -248,6 +248,12 @@ export const FAQ_SECTIONS: FaqSection[] = [
 						answer:
 							"Non. Le sens de l'avis est enregistré et transmis tel quel ; il ne conditionne pas la validité de votre déclaration.",
 					},
+					{
+						question:
+							"Que deviennent les avis du CSE déjà préparés si je modifie ma seconde déclaration ?",
+						answer:
+							"Ils sont supprimés. Transmettre une nouvelle version de votre seconde déclaration remet l'étape des avis du CSE à zéro : les avis déjà saisis et les PDF déjà déposés sont effacés, et vous les renseignez à nouveau sur les données à jour. Cette remise à zéro n'a lieu qu'avant la transmission de vos avis : une fois vos avis transmis, la seconde déclaration n'est plus modifiable.",
+					},
 				],
 			},
 		],
@@ -382,7 +388,7 @@ export const FAQ_SECTIONS: FaqSection[] = [
 					{
 						question: "Que se passe-t-il quand je transmets ?",
 						answer:
-							"Votre déclaration est transmise aux services du ministère chargé du travail, un accusé de réception est envoyé à votre adresse e-mail, et un récapitulatif PDF devient téléchargeable depuis Mon espace. Aucune démarche complémentaire n'est à faire auprès de la DREETS.",
+							"Votre déclaration est transmise aux services du ministre chargé du travail, un accusé de réception est envoyé à votre adresse e-mail, et un récapitulatif PDF devient téléchargeable depuis Mon espace. Aucune démarche complémentaire n'est à faire auprès de la DREETS.",
 					},
 					{
 						question: "Où retrouver mes déclarations passées ?",
@@ -434,7 +440,7 @@ export const FAQ_SECTIONS: FaqSection[] = [
 					{
 						question: "Puis-je modifier une déclaration déjà transmise ?",
 						answer:
-							"Oui. Votre déclaration reste modifiable jusqu'à ce que vous transmettiez une seconde déclaration, un rapport d'évaluation conjointe ou un avis du CSE ; votre seconde déclaration, jusqu'au choix de votre nouveau parcours de mise en conformité ; vos avis du CSE, même une fois la démarche close. Les échéances n'y changent rien. Vous rouvrez votre déclaration depuis Mon espace, corrigez, puis transmettez à nouveau : la nouvelle version remplace la précédente et un nouvel accusé de réception vous est envoyé. Une déclaration qui n'est plus modifiable reste consultable.",
+							"Oui. Un dépôt reste modifiable tant qu'il est le dernier transmis. Votre déclaration reste modifiable jusqu'à ce que vous transmettiez une seconde déclaration, un rapport d'évaluation conjointe ou un avis du CSE. Votre rapport d'évaluation conjointe, et votre seconde déclaration lorsqu'aucun écart ne subsiste, restent modifiables jusqu'à la transmission de vos avis du CSE. Une seconde déclaration qui laisse un écart ouvert se ferme, elle, au choix de votre nouveau parcours de mise en conformité. Vos avis du CSE restent modifiables même une fois la démarche close. Les échéances n'y changent rien. Vous rouvrez le dépôt depuis Mon espace, corrigez, puis transmettez à nouveau : la nouvelle version remplace la précédente et un nouvel accusé de réception vous est envoyé. Un dépôt qui n'est plus modifiable reste consultable.",
 					},
 					{
 						question:
@@ -505,7 +511,7 @@ export const FAQ_SECTIONS: FaqSection[] = [
 					{
 						question: "Qui accède à mes données pendant ce temps ?",
 						answer:
-							"Vous, les personnes habilitées pour votre entreprise, et les services du ministère chargé du travail. Les consultations de données sensibles sont journalisées.",
+							"Vous, les personnes habilitées pour votre entreprise, et les services du ministre chargé du travail. Les consultations de données sensibles sont journalisées.",
 					},
 				],
 			},

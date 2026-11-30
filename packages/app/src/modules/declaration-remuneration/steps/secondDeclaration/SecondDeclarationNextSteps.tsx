@@ -8,6 +8,7 @@ import { UpdateCseModal } from "~/modules/declaration-remuneration/shared/Update
 
 type Props = {
 	cseApplicable: boolean;
+	cseLocked: boolean;
 	cseOpinionRequired: boolean;
 	hasGapsAboveThreshold: boolean;
 	siren: string;
@@ -15,10 +16,15 @@ type Props = {
 
 export function SecondDeclarationNextSteps({
 	cseApplicable,
+	cseLocked,
 	cseOpinionRequired,
 	hasGapsAboveThreshold,
 	siren,
 }: Props) {
+	const hasCseSection = cseOpinionRequired || cseApplicable;
+
+	if (!hasCseSection && !hasGapsAboveThreshold) return null;
+
 	return (
 		<>
 			<div className={styles.nextSteps}>
@@ -37,11 +43,14 @@ export function SecondDeclarationNextSteps({
 							</strong>
 						</p>
 
-						<CseOpinionCtaGroup cseApplicable={cseApplicable} />
+						<CseOpinionCtaGroup
+							cseApplicable={cseApplicable}
+							cseLocked={cseLocked}
+						/>
 					</div>
 				)}
 
-				{!cseOpinionRequired && cseApplicable && (
+				{!cseOpinionRequired && cseApplicable && !cseLocked && (
 					<div className={styles.section}>
 						<div className={styles.ctaGroup}>
 							<UpdateCseButton />
@@ -49,10 +58,10 @@ export function SecondDeclarationNextSteps({
 					</div>
 				)}
 
-				<hr className={styles.separator} />
-
 				{hasGapsAboveThreshold && (
 					<>
+						<hr className={styles.separator} />
+
 						<div className={styles.section}>
 							<div className={styles.alertHeader}>
 								<p
@@ -92,30 +101,34 @@ export function SecondDeclarationNextSteps({
 						</div>
 
 						<hr className={styles.separator} />
+
+						<div className={styles.section}>
+							<h2 className="fr-text--bold fr-text--md fr-mb-0">
+								Pour vous aider
+							</h2>
+							<ul className="fr-raw-list fr-links-group">
+								<li>
+									<HelpLink trackingId="objective_criteria">
+										Qu&apos;entend-on par critères objectifs et non fondés sur
+										le sexe ?
+									</HelpLink>
+								</li>
+								<li>
+									<HelpLink trackingId="joint_evaluation">
+										En savoir plus sur évaluation conjointe des rémunérations
+									</HelpLink>
+								</li>
+							</ul>
+						</div>
 					</>
 				)}
-
-				<div className={styles.section}>
-					<h2 className="fr-text--bold fr-text--md fr-mb-0">Pour vous aider</h2>
-					<ul className="fr-raw-list fr-links-group">
-						<li>
-							<HelpLink trackingId="objective_criteria">
-								Qu&apos;entend-on par critères objectifs et non fondés sur le
-								sexe ?
-							</HelpLink>
-						</li>
-						{hasGapsAboveThreshold && (
-							<li>
-								<HelpLink trackingId="joint_evaluation">
-									En savoir plus sur évaluation conjointe des rémunérations
-								</HelpLink>
-							</li>
-						)}
-					</ul>
-				</div>
 			</div>
 
-			<UpdateCseModal cseApplicable={cseApplicable} siren={siren} />
+			<UpdateCseModal
+				cseApplicable={cseApplicable}
+				cseLocked={cseLocked}
+				siren={siren}
+			/>
 		</>
 	);
 }

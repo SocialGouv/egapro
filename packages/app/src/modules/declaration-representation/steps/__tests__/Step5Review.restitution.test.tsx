@@ -81,7 +81,7 @@ describe("Step5Review — restitution du brouillon (S18)", () => {
 	it("restitutes the reference year and period", () => {
 		renderReview({ draft: FULLY_COMPLIANT });
 
-		expect(definitionValue("Année de référence")).toBe(
+		expect(definitionValue("Année de calcul des indicateurs")).toBe(
 			String(REPRESENTATION_YEAR),
 		);
 		expect(definitionValue("Période de référence")).toBe(
@@ -350,7 +350,7 @@ describe("Step5Review — modale de transmission", () => {
 		).toBeInTheDocument();
 		expect(
 			dialog.getByText(
-				`Vous allez transmettre la déclaration des indicateurs de représentation ${REPRESENTATION_CAMPAIGN_YEAR} aux services du ministère chargé du travail.`,
+				`Vous allez transmettre la déclaration des indicateurs de représentation ${REPRESENTATION_CAMPAIGN_YEAR} aux services du ministre chargé du travail.`,
 			),
 		).toBeInTheDocument();
 		expect(dialog.queryByText(/seuil réglementaire/)).not.toBeInTheDocument();

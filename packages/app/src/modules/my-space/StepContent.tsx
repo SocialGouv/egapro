@@ -3,6 +3,7 @@ import type {
 	CampaignDeadlines,
 	DeclarationDisplayContext,
 	DeclarationFsmStatus,
+	LastTransmission,
 } from "~/modules/domain";
 import {
 	getCurrentCompliancePath,
@@ -44,8 +45,22 @@ const NEXT_TRANSMISSION_MENTION =
 	"Modifiable jusqu'à votre prochaine transmission";
 const SECOND_DECLARATION_MENTION =
 	"Modifiable jusqu'au choix de votre nouveau parcours";
+const CSE_OPINION_MENTION =
+	"Modifiable jusqu'à la transmission de vos avis du CSE";
+const CLOSED_MENTION = "Modifiable jusqu'à la nouvelle campagne";
 
 const PATH_CHOICE_LABEL = "Choix du parcours de mise en conformité";
+
+function getDepositMention(
+	variant: PanelVariant,
+	declarationFsmStatus: DeclarationFsmStatus | null,
+	writableMention: string,
+): string {
+	if (variant === "closed") return CLOSED_MENTION;
+	if (declarationFsmStatus === "awaiting_cse_opinion")
+		return CSE_OPINION_MENTION;
+	return writableMention;
+}
 
 function StepTitle({
 	children,
@@ -140,6 +155,7 @@ export function Step2Content({
 	campaignDeadlines,
 	declarationFsmStatus,
 	displayContext,
+	lastTransmission,
 	pathChoiceModifiable,
 	secondDeclarationSubmitted,
 	jointEvaluationSubmitted,
@@ -150,6 +166,7 @@ export function Step2Content({
 	campaignDeadlines: CampaignDeadlines;
 	declarationFsmStatus: DeclarationFsmStatus | null;
 	displayContext: DeclarationDisplayContext;
+	lastTransmission: LastTransmission | null;
 	pathChoiceModifiable: boolean;
 	secondDeclarationSubmitted: boolean;
 	jointEvaluationSubmitted: boolean;
@@ -168,18 +185,29 @@ export function Step2Content({
 		return title;
 	}
 
-	const secondDeclarationModification = isSecondDeclarationWritable(
-		declarationFsmStatus,
-	)
+	const secondDeclarationModification = isSecondDeclarationWritable({
+		status: declarationFsmStatus,
+		firstDeclarationPathChoice: displayContext.firstDeclarationPathChoice,
+		secondDeclarationPathChoice: displayContext.secondDeclarationPathChoice,
+		lastTransmission,
+	})
 		? { href: complianceStepHref(1) }
 		: undefined;
+	const secondDeclarationWritableMention =
+		declarationFsmStatus === "awaiting_cse_opinion"
+			? CSE_OPINION_MENTION
+			: SECOND_DECLARATION_MENTION;
 	const secondDeclarationMention = secondDeclarationModification
-		? SECOND_DECLARATION_MENTION
+		? variant === "closed"
+			? CLOSED_MENTION
+			: secondDeclarationWritableMention
 		: undefined;
 	const pathChoiceRow = pathChoiceModifiable ? (
 		<TransmittedRow
 			label="Votre choix de parcours a été transmis"
-			mention={NEXT_TRANSMISSION_MENTION}
+			mention={
+				variant === "closed" ? CLOSED_MENTION : NEXT_TRANSMISSION_MENTION
+			}
 			modification={{ href: COMPLIANCE_PATH }}
 		/>
 	) : null;
@@ -263,8 +291,10 @@ export function Step2Content({
 		);
 	}
 
-	const jointEvaluationWritable =
-		isJointEvaluationWritable(declarationFsmStatus);
+	const jointEvaluationWritable = isJointEvaluationWritable(
+		declarationFsmStatus,
+		lastTransmission,
+	);
 
 	return (
 		<div className={styles.stepContent}>
@@ -281,6 +311,15 @@ export function Step2Content({
 			{displayContext.shouldShowJointEvaluation && (
 				<TransmittedRow
 					label="Votre rapport de l'évaluation conjointe a été transmis"
+					mention={
+						jointEvaluationWritable
+							? getDepositMention(
+									variant,
+									declarationFsmStatus,
+									NEXT_TRANSMISSION_MENTION,
+								)
+							: undefined
+					}
 					modification={
 						jointEvaluationWritable
 							? { href: COMPLIANCE_JOINT_EVALUATION }
@@ -336,7 +375,7 @@ export function Step3Content({
 				{title}
 				<TransmittedRow
 					label="Vos avis du CSE ont été transmis"
-					modification={{ href: cseOpinionStepHref(2) }}
+					modification={{ href: cseOpinionStepHref(1) }}
 					viewHref={
 						(cseOpinionViewAvailable ?? cseOpinionSubmitted)
 							? MY_SPACE_CSE_OPINION_VIEW

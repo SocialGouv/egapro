@@ -84,7 +84,6 @@ type RenderStepOptions = {
 	campaignOpen?: boolean;
 	currentStep?: number;
 	initialDraft?: RepresentationDraft;
-	isSubmitted?: boolean;
 	lock?: RepresentationLockState;
 };
 
@@ -93,7 +92,6 @@ function renderStep({
 	campaignOpen = true,
 	currentStep = 2,
 	initialDraft,
-	isSubmitted,
 	lock,
 }: RenderStepOptions = {}) {
 	return render(
@@ -102,7 +100,6 @@ function renderStep({
 			campaignYear={CAMPAIGN_YEAR}
 			declarationDeadline={DECLARATION_DEADLINE}
 			initialDraft={initialDraft ?? { currentStep }}
-			isSubmitted={isSubmitted}
 			step={step}
 			year={YEAR}
 		/>,
@@ -152,18 +149,19 @@ describe("StepPageClient — rendering", () => {
 		renderStep({ step: SUMMARY_STEP, currentStep: SUMMARY_STEP });
 
 		expect(
-			screen.getByText(/Vérifiez les informations avant de transmettre/),
+			screen.getByText(
+				/Vérifiez que toutes les informations sont correctes avant de transmettre la déclaration aux services du ministre chargé du travail\./,
+			),
 		).toBeInTheDocument();
 		expect(
 			screen.getByRole("button", { name: "Transmettre" }),
 		).toBeInTheDocument();
 	});
 
-	it("hides submission on a already transmitted declaration", () => {
+	it("offers the transmission again on a declaration already transmitted (S3)", () => {
 		renderStep({
 			step: SUMMARY_STEP,
 			currentStep: SUMMARY_STEP,
-			isSubmitted: true,
 			initialDraft: {
 				currentStep: SUMMARY_STEP,
 				...VALID_REFERENCE_PERIOD,
@@ -173,11 +171,13 @@ describe("StepPageClient — rendering", () => {
 		});
 
 		expect(
-			screen.getByText(/Vérifiez les informations avant de transmettre/),
+			screen.getByText(
+				/Vérifiez que toutes les informations sont correctes avant de transmettre la déclaration aux services du ministre chargé du travail\./,
+			),
 		).toBeInTheDocument();
 		expect(
-			screen.queryByRole("button", { name: "Transmettre" }),
-		).not.toBeInTheDocument();
+			screen.getByRole("button", { name: "Transmettre" }),
+		).toBeInTheDocument();
 		expect(screen.getByText("01/01/2025 - 31/12/2025")).toBeInTheDocument();
 	});
 
@@ -225,8 +225,31 @@ describe("StepPageClient — navigation", () => {
 		expect(mutateAsync).toHaveBeenCalledWith({
 			year: YEAR,
 			currentStep: 3,
-			draft: { currentStep: 3, ...NO_EXECUTIVES },
+			draft: { currentStep: 3, lastStep: 3, ...NO_EXECUTIVES },
 		});
+		expect(push).toHaveBeenCalledWith(STEP_3_HREF);
+	});
+
+	it("saves an edit made on a declaration already transmitted (S3)", async () => {
+		renderStep({
+			step: 2,
+			currentStep: SUMMARY_STEP,
+			initialDraft: { currentStep: SUMMARY_STEP, ...COMPUTABLE_EXECUTIVES },
+		});
+
+		await retypeMenPercent("50");
+		await userEvent.click(screen.getByRole("button", { name: "Suivant" }));
+
+		expect(mutateAsync).toHaveBeenCalledWith(
+			expect.objectContaining({
+				year: YEAR,
+				currentStep: 3,
+				draft: expect.objectContaining({
+					executiveWomenPercent: 50,
+					executiveMenPercent: 50,
+				}),
+			}),
+		);
 		expect(push).toHaveBeenCalledWith(STEP_3_HREF);
 	});
 
@@ -395,7 +418,7 @@ describe("StepPageClient — publication step skipped (S12)", () => {
 		expect(mutateAsync).toHaveBeenCalledWith({
 			year: YEAR,
 			currentStep: 5,
-			draft: { currentStep: 5, ...NO_COMPUTABLE_GAP },
+			draft: { currentStep: 5, lastStep: 5, ...NO_COMPUTABLE_GAP },
 		});
 		expect(push).toHaveBeenCalledWith(STEP_5_HREF);
 	});

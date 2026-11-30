@@ -21,11 +21,11 @@ import {
 	getObligationWorkforce,
 	hasGapsAboveThreshold,
 	isCseOpinionRequired,
-	isDraft,
 	isIndicatorGRequiredForGip,
 	isLockedBySubsequentSubmission,
 	isSecondDeclarationWritable,
 	isTriennialYear,
+	type LastTransmission,
 	parseGipWorkforce,
 } from "~/modules/domain";
 import {
@@ -50,6 +50,12 @@ import {
 } from "~/server/db/schema";
 import { loadRules } from "~/server/rules/engine";
 import {
+	promoteStagedJointEvaluation,
+	readStagedSecondDeclaration,
+	writeStagedSecondDeclaration,
+} from "~/server/services/declarationDraftStaging";
+import { deleteFile } from "~/server/services/s3";
+import {
 	activeDeclarationFilter,
 	applyPercentagesAfterUpdate,
 	buildEmployeeCategoryValues,
@@ -59,6 +65,8 @@ import {
 	fetchPreviousYearJobCategories,
 	findJointEvaluationFile,
 	purgeDraftSlice,
+	purgePreparedCseOpinions,
+	replaceCorrectionCategories,
 } from "./declarationHelpers";
 import {
 	applyActionOrRefuse,
@@ -68,9 +76,10 @@ import {
 	buildStepChangeInsert,
 	computeProjectionUpdates,
 	type DeclarationTransaction,
-	getCurrentRound,
 	hasLockingEventForRound,
-	loadSubsequentSubmissions,
+	loadDeclarationTrajectory,
+	loadLastTransmission,
+	loadTransmissionState,
 	lockAndReadDeclaration,
 } from "./statusHistoryHelpers";
 
@@ -160,6 +169,7 @@ function buildSubmitFacts(
 	gipWorkforce: number | null,
 	hasIndicatorGData: boolean,
 	hasGap: boolean,
+	lastTransmission: LastTransmission | null,
 ): Record<string, unknown> {
 	return {
 		currentState: declaration.status,
@@ -169,16 +179,19 @@ function buildSubmitFacts(
 		gap: hasGap ? 100 : 0,
 		year: declaration.year,
 		isTriennialYear: isTriennialYear(declaration.year),
+		lastTransmission,
 	};
 }
 
 function buildSecondDeclarationFacts(
 	declaration: DeclarationRow,
 	stillHasGap: boolean,
+	lastTransmission: LastTransmission | null,
 ): Record<string, unknown> {
 	return {
 		currentState: declaration.status,
 		cseRequired: declaration.cseRequired,
+		lastTransmission,
 		action: { stillHasGap },
 	};
 }
@@ -186,22 +199,28 @@ function buildSecondDeclarationFacts(
 function buildCompliancePathFacts(
 	declaration: DeclarationRow,
 	path: SaveCompliancePathInput["path"],
+	lastTransmission: LastTransmission | null,
 ): Record<string, unknown> {
 	return {
 		currentState: declaration.status,
 		cseRequired: declaration.cseRequired,
 		firstDeclarationPathChoice: declaration.firstDeclarationPathChoice,
 		secondDeclarationPathChoice: declaration.secondDeclarationPathChoice,
+		lastTransmission,
 		action: { path },
 	};
 }
 
 function buildJointEvaluationFacts(
 	declaration: DeclarationRow,
+	lastTransmission: LastTransmission | null,
+	round: 1 | 2,
 ): Record<string, unknown> {
 	return {
 		currentState: declaration.status,
 		cseRequired: declaration.cseRequired,
+		lastTransmission,
+		action: { round },
 	};
 }
 
@@ -310,18 +329,18 @@ export const declarationRouter = createTRPCRouter({
 			: await fetchPreviousYearJobCategories(ctx.db, siren, year);
 
 		const declarationId = result.declaration.id;
-		const subsequentSubmissions =
+		const trajectory =
 			declarationId === ""
-				? deriveSubsequentSubmissions([])
-				: await loadSubsequentSubmissions(ctx.db, declarationId);
+				? { ...deriveSubsequentSubmissions([]), lastTransmission: null }
+				: await loadDeclarationTrajectory(ctx.db, declarationId);
 
 		return {
 			...result,
 			gipPrefillData,
 			previousYearCategories,
-			...subsequentSubmissions,
+			...trajectory,
 			isFirstDeclarationLocked: isLockedBySubsequentSubmission(
-				subsequentSubmissions,
+				trajectory,
 				"first_declaration",
 			),
 		};
@@ -664,36 +683,27 @@ export const declarationRouter = createTRPCRouter({
 						siren,
 						year,
 					);
-					if (!isSecondDeclarationWritable(current.status))
+					const lastTransmission = await loadLastTransmission(tx, current.id);
+					if (!isSecondDeclarationWritable({ ...current, lastTransmission }))
 						throw new TRPCError({
 							code: "FORBIDDEN",
 							message: "La seconde déclaration n'est pas ouverte à la saisie.",
 						});
 
-					const existingJobs = await tx
-						.select()
-						.from(jobCategories)
-						.where(eq(jobCategories.declarationId, declaration.id));
-
-					for (const job of existingJobs) {
-						const cat = input.categories[job.categoryIndex];
-						if (!cat) continue;
-
-						await tx
-							.delete(employeeCategories)
-							.where(
-								and(
-									eq(employeeCategories.jobCategoryId, job.id),
-									eq(employeeCategories.declarationType, "correction"),
-								),
-							);
-
-						await tx
-							.insert(employeeCategories)
-							.values(
-								buildEmployeeCategoryValues(job.id, "correction", cat.data),
-							);
+					// A closed démarche keeps its transmitted second declaration
+					// readable (PDF, exports, admin) until the next transmission: the
+					// edit is staged in the draft, not written over the canonical rows.
+					if (current.status === "demarche_completed") {
+						await writeStagedSecondDeclaration(tx, current.id, current, {
+							source: input.source,
+							categories: input.categories,
+							referencePeriodStart: input.referencePeriodStart,
+							referencePeriodEnd: input.referencePeriodEnd,
+						});
+						return;
 					}
+
+					await replaceCorrectionCategories(tx, current.id, input.categories);
 
 					await tx
 						.update(declarations)
@@ -704,7 +714,7 @@ export const declarationRouter = createTRPCRouter({
 							secondDeclReferencePeriodEnd: input.referencePeriodEnd ?? null,
 							updatedAt: new Date(),
 						})
-						.where(eq(declarations.id, declaration.id));
+						.where(eq(declarations.id, current.id));
 				}
 			});
 
@@ -746,6 +756,7 @@ export const declarationRouter = createTRPCRouter({
 			const hasIndicatorGData = initialCategories.length > 0;
 			const hasGap =
 				hasIndicatorGData && hasGapsAboveThreshold(initialCategories);
+			const lastTransmission = await loadLastTransmission(tx, declaration.id);
 
 			const { nextStatus, events } = applyActionOrRefuse(
 				buildSubmitFacts(
@@ -754,6 +765,7 @@ export const declarationRouter = createTRPCRouter({
 					gipWorkforce,
 					hasIndicatorGData,
 					hasGap,
+					lastTransmission,
 				),
 				"submit",
 				loadRules(declaration.rulesVersion),
@@ -786,7 +798,7 @@ export const declarationRouter = createTRPCRouter({
 				events,
 				ctx.session.user.id,
 			);
-			if (isDraft(declaration.status) && historyInserts.length > 0) {
+			if (historyInserts.length > 0) {
 				await tx.insert(declarationStatusHistory).values(historyInserts);
 			}
 			await tx
@@ -794,6 +806,9 @@ export const declarationRouter = createTRPCRouter({
 				.set({
 					...computeProjectionUpdates(events, nextStatus),
 					cseRequired: cseRequiredSnapshot,
+					// The answer itself is snapshotted too: it is what the campaign
+					// owed, and the next campaign must not rewrite it.
+					hasCse: company.hasCse,
 					currentStep: 6,
 					updatedAt: new Date(),
 				})
@@ -844,7 +859,10 @@ export const declarationRouter = createTRPCRouter({
 					year,
 				);
 
-				const round = await getCurrentRound(tx, declaration.id);
+				const { lastTransmission, round } = await loadTransmissionState(
+					tx,
+					declaration.id,
+				);
 
 				if (round === 2 && input.path === "corrective_action") {
 					throw new TRPCError({
@@ -874,7 +892,7 @@ export const declarationRouter = createTRPCRouter({
 				}
 
 				const { nextStatus, events } = applyActionOrRefuse(
-					buildCompliancePathFacts(declaration, input.path),
+					buildCompliancePathFacts(declaration, input.path, lastTransmission),
 					"choose_compliance_path",
 					loadRules(declaration.rulesVersion),
 					PATH_CHOICE_UNAVAILABLE_ERROR,
@@ -929,6 +947,7 @@ export const declarationRouter = createTRPCRouter({
 		async ({ ctx }) => {
 			const siren = ctx.siren;
 			const year = getCurrentYear();
+			let purgedCseFilePaths: string[] = [];
 
 			await ctx.db.transaction(async (tx) => {
 				const declaration = await lockAndReadDeclaration(
@@ -937,6 +956,34 @@ export const declarationRouter = createTRPCRouter({
 					siren,
 					year,
 				);
+				const lastTransmission = await loadLastTransmission(tx, declaration.id);
+				if (!isSecondDeclarationWritable({ ...declaration, lastTransmission }))
+					throw new TRPCError({
+						code: "PRECONDITION_FAILED",
+						message: SECOND_DECLARATION_UNAVAILABLE_ERROR,
+					});
+
+				// A closed démarche was edited into the draft: transmitting is what
+				// makes the staged categories the new transmitted data.
+				if (declaration.status === "demarche_completed") {
+					const staged = readStagedSecondDeclaration(declaration);
+					if (staged) {
+						await replaceCorrectionCategories(
+							tx,
+							declaration.id,
+							staged.categories,
+						);
+						await tx
+							.update(declarations)
+							.set({
+								secondDeclReferencePeriodStart:
+									staged.referencePeriodStart ?? null,
+								secondDeclReferencePeriodEnd: staged.referencePeriodEnd ?? null,
+								updatedAt: new Date(),
+							})
+							.where(eq(declarations.id, declaration.id));
+					}
+				}
 
 				const correctionCategories = await loadEmployeeCategoriesForDeclaration(
 					tx,
@@ -948,6 +995,7 @@ export const declarationRouter = createTRPCRouter({
 					buildSecondDeclarationFacts(
 						declaration,
 						hasGapsAboveThreshold(correctionCategories),
+						lastTransmission,
 					),
 					"submit_second_declaration",
 					loadRules(declaration.rulesVersion),
@@ -959,6 +1007,15 @@ export const declarationRouter = createTRPCRouter({
 						code: "PRECONDITION_FAILED",
 						message: SECOND_DECLARATION_EMPTY_ERROR,
 					});
+				}
+
+				if (declaration.status === "awaiting_cse_opinion") {
+					purgedCseFilePaths = await purgePreparedCseOpinions(
+						tx,
+						declaration.id,
+						siren,
+						year,
+					);
 				}
 
 				await tx
@@ -976,6 +1033,15 @@ export const declarationRouter = createTRPCRouter({
 					.where(activeDeclarationFilter(siren, year));
 				await purgeDraftSlice(tx, siren, year, "second");
 			});
+
+			for (const filePath of purgedCseFilePaths) {
+				void deleteFile(filePath).catch((err) => {
+					console.error(
+						"[declaration] best-effort delete of purged CSE opinion file failed",
+						{ filePath, err },
+					);
+				});
+			}
 
 			const email = ctx.session.user.email;
 			if (email) {
@@ -1000,6 +1066,8 @@ export const declarationRouter = createTRPCRouter({
 			const siren = ctx.siren;
 			const year = getCurrentYear();
 
+			let replacedFilePath: string | null = null;
+
 			await ctx.db.transaction(async (tx) => {
 				const declaration = await lockAndReadDeclaration(
 					tx,
@@ -1008,12 +1076,28 @@ export const declarationRouter = createTRPCRouter({
 					year,
 				);
 
+				const { lastTransmission, round } = await loadTransmissionState(
+					tx,
+					declaration.id,
+				);
+
 				const { nextStatus, events } = applyActionOrRefuse(
-					buildJointEvaluationFacts(declaration),
+					buildJointEvaluationFacts(declaration, lastTransmission, round),
 					"submit_joint_evaluation",
 					loadRules(declaration.rulesVersion),
 					JOINT_EVALUATION_UNAVAILABLE_ERROR,
 				);
+
+				// A closed démarche staged its re-uploaded report in the draft: the
+				// transmission is what replaces the previously transmitted file.
+				if (declaration.status === "demarche_completed") {
+					const promotion = await promoteStagedJointEvaluation(
+						tx,
+						declaration.id,
+						declaration,
+					);
+					replacedFilePath = promotion.replacedFilePath;
+				}
 
 				if (!(await findJointEvaluationFile(tx, declaration.id))) {
 					throw new TRPCError({
@@ -1036,6 +1120,15 @@ export const declarationRouter = createTRPCRouter({
 					.where(activeDeclarationFilter(siren, year));
 				await purgeDraftSlice(tx, siren, year, "joint");
 			});
+
+			if (replacedFilePath) {
+				void deleteFile(replacedFilePath).catch((error) => {
+					console.error(
+						"[declaration] best-effort delete of replaced joint evaluation failed",
+						{ error },
+					);
+				});
+			}
 
 			const email = ctx.session.user.email;
 			if (email) {

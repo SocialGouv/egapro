@@ -19,7 +19,7 @@ Audience principale : nouveaux développeurs (onboarding). L'équipe métier / P
 9. [Audit logging](#9-audit-logging)
 10. [Sécurité](#10-sécurité)
 11. [UI, DSFR, accessibilité](#11-ui-dsfr-accessibilité)
-12. [Observabilité (Sentry)](#12-observabilité-sentry)
+12. [Observabilité](#12-observabilité)
 13. [Tests](#13-tests)
 14. [CI/CD et déploiement](#14-cicd-et-déploiement)
 15. [Dépendances externes](#15-dépendances-externes)
@@ -28,7 +28,7 @@ Audience principale : nouveaux développeurs (onboarding). L'équipe métier / P
 
 ## 1. Vue d'ensemble
 
-EGAPRO V2 est une **application Next.js 16** (App Router, React 19) servant un site public et un espace authentifié, déployée dans un cluster Kubernetes via [Kontinuous](https://github.com/SocialGouv/kontinuous). Le code applicatif vit dans un **monorepo pnpm** (`packages/app/`) ; le package `packages/api/` est un placeholder vide hérité de la V1. Le package `packages/notifications/` contient le worker de mails (pg-boss + React Email).
+EGAPRO V2 est une **application Next.js 16** (App Router, React 19) servant un site public et un espace authentifié, déployée dans un cluster Kubernetes via [Kontinuous](https://github.com/SocialGouv/kontinuous). Le code applicatif vit dans un **monorepo pnpm** (`packages/app/`) ; le package `packages/api/` est un placeholder vide hérité de la V1. Le package `packages/notifications/` contient le worker de mails (pg-boss + React Email), `packages/healthcheck/` le sondeur de supervision et `packages/suit-transport/` le transport mTLS vers SUIT, partagé par l'application et le sondeur.
 
 ```mermaid
 flowchart LR
@@ -193,7 +193,7 @@ Des scripts Node autonomes, exécutés en dehors du serveur Next.js (typiquement
 
 | Script | Rôle |
 |---|---|
-| `audit-cleanup.ts` | Purge les lignes d'`audit.action_log` au-delà de leur fenêtre de rétention (§9.6) |
+| `audit-cleanup.ts` | Purge les lignes d'`audit.action_log` au-delà de leur fenêtre de rétention (§9.6) et les incidents de supervision clos |
 | `declaration-cleanup.ts` | Purge RGPD des déclarations dont l'année est antérieure au seuil de rétention (§9.6) |
 | `copy-dsfr.ts` | Copie les assets DSFR dans `public/dsfr/` (au `dev` / `build`) |
 
@@ -284,7 +284,7 @@ sequenceDiagram
     App->>PC: POST /token
     PC-->>App: id_token + access_token
     App->>DB: upsert users (email, firstName, lastName)
-    Note over App: jwt callback enrichit token<br/>avec userId, isAdmin
+    Note over App: signIn vérifie l'acr MFA<br/>jwt callback enrichit le token
     App-->>User: Set-Cookie next-auth.session-token<br/>Redirect /mon-espace
 ```
 
@@ -311,9 +311,11 @@ Deux responsabilités, deux scopes URL :
 
 **Defense in depth** : `src/app/admin/layout.tsx` re-vérifie la session côté Node runtime pour les tokens dépourvus du flag `isAdmin` (fallback de migration).
 
-### 5.5 Double authentification admin (step-up ProConnect)
+### 5.5 Niveaux eIDAS : plancher déclarant et double authentification admin
 
-`isAdmin === true` ouvre la navigation dans `/admin/*`, mais pas les actions sensibles : celles-ci exigent en plus un second facteur récent (`adminMfaAt`, fenêtre de 8h — `ADMIN_MFA_WINDOW_SECONDS`, `src/modules/domain/shared/adminMfa.ts`). Les niveaux acceptés sont `eidas1-mfa`, `eidas2` et `eidas3` (`ADMIN_MFA_ACR_VALUES`) : ProConnect rapporte le niveau du pilier le plus faible, donc `eidas2`/`eidas3` ne sont jamais émis sans second facteur, au même titre que `eidas1-mfa`. Restent refusés `eidas0`, `eidas0-mfa` (identité ou rattachement déclaratif, insuffisant quel que soit le facteur), `eidas1` et `certification-dirigeant`. Bien que la documentation ProConnect recommande `eidas0-mfa` parmi les valeurs de double authentification, cette politique l'exclut : si le fournisseur d'identité d'un admin ne délivre que ce niveau, ProConnect refuse la demande de step-up et l'admin ne peut pas effectuer les actions sensibles.
+Depuis #4961, **toute** connexion ProConnect demande une double authentification : la requête `/authorize` du bouton `/login` porte `claims.id_token.acr` en `essential: true` avec `["eidas0-mfa", "eidas1-mfa", "eidas2", "eidas3"]` (`USER_MFA_ACR_VALUES`, `src/modules/domain/shared/userMfa.ts`). Le niveau retourné est vérifié côté serveur dans `callbacks.signIn` : un `acr` hors de cette liste (`eidas0`, `eidas1`, `certification-dirigeant`, ou l'absence d'`id_token`) ne crée aucune session et renvoie sur `/login`. Un utilisateur sans second facteur est donc pris en charge par ProConnect (configuration d'un facteur, ou OTP mail qui produit `eidas1-mfa`), pas par Egapro.
+
+`/admin` va plus loin. `isAdmin === true` ouvre la navigation dans `/admin/*`, mais pas les actions sensibles : celles-ci exigent en plus une authentification `eidas2` ou `eidas3`, récente (`adminMfaAt`, fenêtre de 8h — `ADMIN_MFA_WINDOW_SECONDS`, `src/modules/domain/shared/adminMfa.ts`, `ADMIN_MFA_ACR_VALUES`). `eidas2`/`eidas3` imposent une identité substantielle, une MFA forte et un lien à l'organisation certifié ; `eidas1-mfa` ne prouve qu'un second facteur sur une identité faible et ne suffit plus. Restent refusés `eidas0`, `eidas0-mfa`, `eidas1` et `certification-dirigeant`. Un agent dont l'identité ProConnect ne peut pas atteindre `eidas2` (FI de niveau 1, OTP mail plafonné à `eidas1-mfa`) ne peut pas entrer dans le backoffice — conséquence assumée de #4961.
 
 Un seul point d'entrée déclenche cette connexion renforcée, `triggerAdminStepUp()` (`src/modules/admin/access/adminStepUp.ts`), appelé par le bouton ProConnect du `/login` quand la destination cible le backoffice, par l'écran de reprise `/acces-backoffice`, et par le menu admin. Il attache deux paramètres à la requête d'autorisation OIDC :
 
@@ -470,7 +472,7 @@ Définition dans `src/server/db/`. Tables principales :
 | `representationDeclarations` (`representation_declaration`) | Déclaration de représentation équilibrée : une ligne par `(siren, year)` (index unique), pourcentages F/H cadres dirigeants et instances dirigeantes, motifs de non-calculabilité, infos de publication, `draft`/`status`/`currentStep`. `status` ∈ `draft` / `submitted` / `not_subject` (enum Postgres `representation_declaration_status`) |
 | `audit.action_log` | Log d'audit (schéma Postgres dédié `audit`) |
 
-**Audit — actions représentation équilibrée** : `REPRESENTATION_GET`/`REPRESENTATION_SAVE_DRAFT`/`REPRESENTATION_SUBMIT`/`REPRESENTATION_DECLARE_NOT_SUBJECT`, `ADMIN_SETTINGS_GET_REPRESENTATION_CAMPAIGN`/`ADMIN_SETTINGS_UPSERT_REPRESENTATION_CAMPAIGN`, `PDF_REPRESENTATION_DOWNLOAD`, `EXPORT_API_REPRESENTATIONS` (`~/modules/audit/shared/actionKeys.ts`). La projection de `audit.action_log.metadata` est fermée par défaut et autorise uniquement les champs validés pour chaque action. Les actions `representationDeclaration.*` ne conservent que l'année ; les pourcentages et le texte libre du brouillon sont écartés.
+**Audit — actions représentation équilibrée** : `REPRESENTATION_GET`/`REPRESENTATION_SAVE_DRAFT`/`REPRESENTATION_SUBMIT`/`REPRESENTATION_DECLARE_NOT_SUBJECT`, `ADMIN_SETTINGS_GET_REPRESENTATION_CAMPAIGN`/`ADMIN_SETTINGS_UPSERT_REPRESENTATION_CAMPAIGN`, `PDF_REPRESENTATION_DOWNLOAD`, `EXPORT_API_REPRESENTATIONS` (`~/modules/audit/shared/actionKeys.ts`). La projection de `audit.action_log.metadata` est fermée par défaut et autorise uniquement les champs validés pour chaque action. Les actions `representationDeclaration.*` ne conservent que l'année, plus le drapeau `resubmission` pour `REPRESENTATION_SUBMIT` ; les pourcentages et le texte libre du brouillon sont écartés.
 
 **SUIT — export représentation** : `GET /api/v1/export/representations` (route `suit-export-representations` dans `.kontinuous/templates/apisix-suit.configmap.yaml`, même `plugin_config_id: suit-api` — `key-auth` + `X-Gateway-Forwarded` — que l'export `declarations` existant, voir §10.1). Contrairement aux canaux publics, cet export **ne filtre pas** la non-diffusion : SUIT est une autorité de contrôle, les champs d'identité/localisation sont renvoyés en clair même pour les entreprises non diffusibles.
 
@@ -653,14 +655,25 @@ Toute nouvelle action audited requiert **3 points** :
 
 ### 9.6 Traitements planifiés (crons de maintenance des données)
 
-Deux CronJobs Kubernetes assurent la maintenance des données. Ils partagent le même modèle de déploiement (`.kontinuous/templates/*-cron.yaml`) : image applicative, `concurrencyPolicy: Forbid`, `backoffLimit: 0`, `restartPolicy: Never`, un `run` par jour.
+Six CronJobs Kubernetes assurent la maintenance et l'alimentation des données. Tous partagent `concurrencyPolicy: Forbid` et un `run` par jour (`.kontinuous/templates/*-cron.yaml`) ; ils diffèrent par leur exécutant :
 
-| CronJob | Script | Horaire (UTC) | Action audit associée | Rôle |
+- **image applicative**, `backoffLimit: 0`, `restartPolicy: Never` : les trois purges, qui écrivent leur propre ligne d'audit et doivent échouer franchement plutôt que réessayer ;
+- **`curlimages/curl`**, `backoffLimit: 3`, `restartPolicy: OnFailure` : les trois déclencheurs, qui n'appellent qu'une route de l'application — le travail réel est fait par l'appel HTTP, pas par le Job.
+
+| CronJob | Exécutant | Horaire (UTC) | Trace applicative | Rôle |
 |---|---|---|---|---|
-| `audit-cleanup-daily` | `packages/app/scripts/audit-cleanup.ts` | `0 4 * * *` (04:00) | `SYSTEM_AUDIT_CLEANUP` (`system.audit_cleanup`) | Purge les lignes d'`audit.action_log` au-delà de leur fenêtre de rétention |
+| `export-generate-daily` | `POST /api/export/generate` | `0 2 * * *` (02:00) | `EXPORT_GENERATE` (`export.generate`), corroborée par une ligne `app_export` | Génère l'export annuel des indicateurs consommé par la DGT et data.gouv |
+| `user-cleanup-daily` | `packages/app/scripts/user-cleanup.ts` | `0 2 * * *` (02:00) | `SYSTEM_USER_CLEANUP` (`system.user_cleanup`) | Anonymise les comptes inactifs au-delà de la durée annoncée |
+| `gip-mds-import-daily` | `POST /api/gip-mds/import` | `0 3 * * *` (03:00) | `GIP_MDS_IMPORT` (`gip_mds.import`) | Importe le fichier GIP-MDS de la campagne (effectifs, indicateurs A–F) |
 | `declaration-cleanup-daily` | `packages/app/scripts/declaration-cleanup.ts` | `0 3 * * *` (03:00) | `SYSTEM_DECLARATION_CLEANUP` (`system.declaration_cleanup`) | Purge RGPD des déclarations dont l'année est antérieure au seuil de rétention |
+| `audit-cleanup-daily` | `packages/app/scripts/audit-cleanup.ts` | `0 4 * * *` (04:00) | `SYSTEM_AUDIT_CLEANUP` (`system.audit_cleanup`) | Purge les lignes d'`audit.action_log` au-delà de leur fenêtre de rétention, et les incidents de supervision clos depuis plus de 365 jours |
+| `data-gouv-refresh-daily` | `PUT` sur l'API data.gouv | `30 4 * * *` (04:30) | aucune — Job `curl` pur | Repointe la ressource data.gouv vers l'export CSV public, qui est régénéré à la demande |
 
-Ces deux actions sont de catégorie `system` (rétention 365 j). Toute modification de ces scripts → **test d'intégration obligatoire** (`*.integration.test.ts`, cf. §13).
+Les trois purges sont de catégorie `system` (rétention 365 j). Toute modification de ces scripts → **test d'intégration obligatoire** (`*.integration.test.ts`, cf. §13).
+
+Le sondeur (`packages/healthcheck`) surveille la fraîcheur des CronJobs qui écrivent une trace en lisant `audit.action_log` — il ne lit pas l'état des Jobs Kubernetes, faute de RBAC. `data-gouv-refresh-daily`, qui n'écrit aucune trace applicative, n'est donc pas couvert : c'est une limite assumée, écrite dans [`supervision.md` §8](supervision.md#8-limites-assumées).
+
+Le journal de dédoublonnage des relances n'est pas purgé par un CronJob : la table appartient au worker de notifications, qui la crée et la purge lui-même (`reminder-log-purge-daily`, `0 3 * * *` Europe/Paris, action `SYSTEM_REMINDER_LOG_CLEANUP` / `system.reminder_log_cleanup`, catégorie `system`). Voir [`docs/journaux-et-conservation.md`](journaux-et-conservation.md) §4.6.
 
 #### Purge RGPD des déclarations (`declaration-cleanup.ts`)
 
@@ -702,6 +715,35 @@ flowchart TD
 - **Idempotent** : relancé sur le même état, il ne purge rien de plus et écrit une nouvelle ligne d'audit `success` avec des compteurs à zéro.
 - **Connexion directe** : le script se connecte à PostgreSQL (`DATABASE_URL`, ou reconstruit depuis `POSTGRES_*`) et à S3 (`S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET_NAME`, clés) via des variables d'environnement — sans passer par la couche applicative Next.js/tRPC.
 
+#### Purge des comptes utilisateurs (`user-cleanup.ts`)
+
+Objectif : appliquer la durée annoncée par la politique de confidentialité pour les comptes — « 2 ans à compter de la dernière démarche ou de l'inactivité du compte » (#4770). Le texte public et le script lisent la même constante, `USER_ACCOUNT_INACTIVITY_RETENTION_YEARS` (`packages/app/src/modules/domain/shared/retention.ts`) ; le script ne peut pas la surcharger.
+
+**Horloge** : `app_user.last_activity_at`, réécrit à chaque connexion réussie par le callback `jwt` de `~/server/auth/config.ts` — et, pour une session déjà ouverte, à la lecture de session (au plus une écriture par jour). Une démarche exigeant une session, cette date est toujours au moins aussi récente que la dernière démarche : elle couvre les deux termes du texte. Les comptes existants sont backfillés au déploiement (migration `0066_backfill-user-last-activity`) avec le signal le plus récent disponible — inscription, dernière connexion encore présente dans `audit.action_log`, dernière déclaration créée ou modifiée, dernier statut, dernière représentation créée ou modifiée, dernier rattachement ; un compte sans signal garde la date de migration.
+
+**Seuil** : `last_activity_at < now() − N ans`, calculé par PostgreSQL (`make_interval`, exact les années bissextiles). La borne est **stricte** : un compte dont la dernière activité date d'exactement N ans est conservé.
+
+**Anonymisation, jamais de suppression de ligne** — huit clés étrangères pointent vers `app_user.id`, dont plusieurs `NOT NULL`, et les déclarations conservées 6 ans doivent rester attribuables. Dans une transaction unique :
+
+```mermaid
+flowchart TD
+    A[SELECT id FROM app_user<br/>WHERE anonymized_at IS NULL<br/>AND last_activity_at &lt; cutoff] --> B{ids vides ou dry-run ?}
+    B -->|oui| Z[Rien à modifier]
+    B -->|non| F[UPDATE app_user<br/>données vidées, email @invalid<br/>anonymized_at = now<br/>RETURNING id]
+    F --> C[DELETE app_user_company]
+    C --> D[DELETE app_declaration_lock]
+    D --> E[DELETE app_representation_declaration_lock]
+    E --> G[(commit)]
+```
+
+- `first_name`, `last_name`, `phone` → `NULL` ; `email` → `compte-supprime-<id>@invalid` (TLD réservé RFC 2606 : non routable, unique, libère l'adresse d'origine) ; `is_admin` → `false` ; `anonymized_at` → `now()`.
+- Supprimés : rattachements à une entreprise et verrous d'édition résiduels. **Conservés** : `app_declaration`, `app_representation_declaration`, `app_declaration_status_history`, `app_admin_impersonation_event`, `app_global_setting` — tous gardent l'identifiant, donc leurs liens restent valides. **Aucune déclaration n'est supprimée** par cette purge.
+- Aucun effet externe : ni S3, ni file de notification.
+
+**Propriétés** : idempotent (`anonymized_at IS NULL`), compteurs seuls sur stdout (jamais un e-mail ni un identifiant), `EGAPRO_USER_CLEANUP_DRY_RUN=true` pour compter sans modifier, auto-audit hors transaction (`system.user_cleanup`, `metadata = { anonymizedAccounts, retentionYears, cutoff, dryRun }`), échec écrit `USER_CLEANUP_FAILED` et sort en code non nul.
+
+**Embarquement** : les scripts de purge sont dans la liste `esbuild` du builder **et** dans les `COPY` du runner — les CronJobs les trouvent dans l'image.
+
 ---
 
 ## 10. Sécurité
@@ -738,9 +780,9 @@ Deux appels sortants sont concernés, tous deux servis par le même hôte SUIT :
 | Récupération du fichier GIP-MDS | `/suit/api/externe/egapro/gipmds/latest` | `gipMds.ts` → `suitAwareFetch()` | ouvert |
 | Existence d'un CSE | `/suit/api/externe/portail/CSE/{siren}` | `suit.ts` → `suitFetch()` | pas encore développé (404) |
 
-Le second part de `src/server/services/suit.ts` via `suitFetch()`, qui construit le chemin sous `EGAPRO_SUIT_API_URL`. Le premier cible une URL **configurable** (`EGAPRO_GIP_MDS_API_URL`), qui pointe sur un mock interne hors production : il passe donc par `suitAwareFetch()`, qui n'attache le certificat que si l'URL est sur la même origine que `EGAPRO_SUIT_API_URL`. Les deux fonctions vivent dans `src/server/services/suitClient.ts`.
+Le second part de `src/server/services/suit.ts` via `suitFetch()`, qui construit le chemin sous `EGAPRO_SUIT_API_URL`. Le premier cible une URL **configurable** (`EGAPRO_GIP_MDS_API_URL`), qui pointe sur un mock interne hors production : il passe donc par `suitAwareFetch()`, qui n'attache le certificat que si l'URL est sur la même origine que `EGAPRO_SUIT_API_URL`. Les deux fonctions vivent dans `src/server/services/suitClient.ts`, adaptateur de `~/env` au-dessus du paquet partagé `packages/suit-transport`.
 
-L'endpoint CSE n'étant pas encore développé côté SUIT, `fetchCseBySiren` reçoit un 404 et renvoie `null` — le champ `hasCse` reste simplement non renseigné. Le statut HTTP est journalisé (`[suit] CSE lookup: HTTP 404`) précisément pour le distinguer d'un échec de certificat, qui lui ne produit aucune réponse et remonte en exception. Le certificat est transporté **encodé en base64 dans une variable d'environnement** (aucun volume à monter), décodé une seule fois, et transformé en dispatcher undici mémoïsé. Ce dispatcher n'est **jamais exporté** : le lier à l'URL construite depuis `EGAPRO_SUIT_API_URL` est ce qui garantit que le certificat client ne peut être présenté qu'à SUIT, et à aucun autre hôte. Les appels posent aussi `redirect: "error"` — une redirection suivie réutilise le même dispatcher et présenterait donc le certificat à l'hôte cible ; l'API JSON de SUIT ne redirige pas, refuser une 3xx transforme une fuite silencieuse en échec journalisé. L'option `dispatcher` traverse le `fetch` patché de Next.js et n'entre pas dans la clé du cache de données : la revalidation de 24 h des deux appels est préservée.
+L'endpoint CSE n'étant pas encore développé côté SUIT, `fetchCseBySiren` reçoit un 404 et renvoie `null` — le champ `hasCse` reste simplement non renseigné. Le statut HTTP est journalisé (`[suit] CSE lookup: HTTP 404`) précisément pour le distinguer d'un échec de certificat, qui lui ne produit aucune réponse et remonte en exception. Le certificat est transporté **encodé en base64 dans une variable d'environnement** (aucun volume à monter), décodé une seule fois, et transformé en dispatcher undici mémoïsé. Ce dispatcher n'est **jamais exporté** : le lier à l'URL construite depuis `EGAPRO_SUIT_API_URL` est ce qui garantit que le certificat client ne peut être présenté qu'à SUIT, et à aucun autre hôte. La construction de l'agent et ce contrôle d'origine vivent dans `packages/suit-transport`, seul endroit du dépôt qui les porte ; l'application les atteint par `suitClient.ts`, le sondeur `packages/healthcheck` par ses sondes SUIT. Dupliquer ce garde-fou dans le worker est exclu, précisément parce qu'une copie dérive. Les appels posent aussi `redirect: "error"` — une redirection suivie réutilise le même dispatcher et présenterait donc le certificat à l'hôte cible ; l'API JSON de SUIT ne redirige pas, refuser une 3xx transforme une fuite silencieuse en échec journalisé. L'option `dispatcher` traverse le `fetch` patché de Next.js et n'entre pas dans la clé du cache de données : la revalidation de 24 h des deux appels est préservée.
 
 En cluster, les deux variables viennent d'un sealed-secret dédié `suit-client-cert` (un par environnement sous `.kontinuous/env/*/templates/`), monté avec `optional: true`. Il est volontairement distinct du secret `suit` : ce dernier est monté sans `optional`, donc un scellement incomplet y empêcherait le pod de démarrer. En local, `pnpm --filter app suit:encode-cert <cert.p12>` produit les deux lignes à coller dans `.env`.
 
@@ -758,7 +800,7 @@ Déclarées et validées dans `src/env.js`. **Jamais lire `process.env` directem
 
 Aucune valeur secrète **dans le repo**. Gérés via des [sealed-secrets](https://github.com/bitnami-labs/sealed-secrets) sous `.kontinuous/`. Les CronJobs récupèrent leurs credentials PostgreSQL et S3 via `secretKeyRef` / `secretRef` (jamais en clair dans les manifests).
 
-**Secrets de la CI E2E** (`e2e.yaml`, `e2e-grille.yaml`, job `a11y-pages` d'`a11y.yaml`) — ces jobs exécutent le code de la branche testée, scripts d'installation compris, donc aucun secret du dépôt n'y est posé au niveau du job (#4699) :
+**Secrets de la CI E2E** (`e2e.yaml`, `e2e-grille.yaml`) — ces jobs exécutent le code de la branche testée, scripts d'installation compris, donc aucun secret du dépôt n'y est posé au niveau du job (#4699) :
 
 | Variable | Source | Exposée à |
 |---|---|---|
@@ -801,23 +843,49 @@ Activé via `data-fr-scheme="system"` sur `<html>`. Cookie `fr-theme` lu par un 
 
 ### 11.5 RGAA 4.1.2 / WCAG 2.2 AA
 
-Toute l'accessibilité passe par **ultra11y**, en deux surfaces : le skill `review-a11y`, lancé par `/review gates` sur le code sous changement (après l'audit statique du pre-commit et de `pnpm verify`), et le workflow `.github/workflows/a11y.yaml` (Action `SocialGouv/ultra11y`) — gate statique bloquante sur chaque PR, plus — au cron hebdomadaire ou en manuel — un balayage Playwright des pages qui décide les critères au rendu et fait adjuger les critères de jugement par le runner CLI du moteur. Lighthouse rapporte un score d'accessibilité en avertissement, ce n'est pas une gate. Aucun système a11y parallèle. Règle canonique : `AGENTS.md` § Accessibilité, et `.agents/skills/review/references/a11y.md` pour la revue.
+Toute l'accessibilité passe par **ultra11y**, en deux surfaces : le skill `review-a11y`, lancé par `/review gates` sur le code sous changement (après l'audit statique du pre-commit et de `pnpm verify`), et iterion (iterion.cloud), hors GitHub Actions — le bot `rgaa-audit` (Acci) audite et adjuge la grille RGAA complète chaque lundi et à la demande sur une PR (`/acci`), et le bot Revi revoit les PR. Lighthouse rapporte un score d'accessibilité en avertissement, ce n'est pas une gate. Aucun système a11y parallèle. Règle canonique : `AGENTS.md` § Accessibilité, et `.agents/skills/review/references/a11y.md` pour la revue.
 
 ---
 
-## 12. Observabilité (Sentry)
+## 12. Observabilité
 
-Trois entrées Sentry, une par runtime :
+Trois dispositifs, chacun avec sa question : **Sentry** dit *pourquoi* quelque chose a échoué, la **supervision** dit *si* le service répond et si les traitements tournent, les **lignes stdout** fournissent l'historique et les courbes.
+
+### 12.1 Sentry — les erreurs
+
+Quatre entrées Sentry, une par runtime :
 
 | Fichier | Runtime | Rôle |
 |---|---|---|
 | `src/instrumentation.ts` | Server (Node) | Erreurs SSR, Server Components, tRPC |
 | `src/sentry.edge.config.ts` | Edge | Middleware `src/middleware.ts` |
 | `src/instrumentation-client.ts` | Client (browser) | Erreurs React + global handlers |
+| `packages/notifications/src/worker/sentry.ts` | Worker `notifications` | Connexion à la file, rendu et envoi des e-mails |
 
 `src/app/global-error.tsx` capture les erreurs non gérées de l'arbre React et les remonte à Sentry.
 
-Les trois initialisations étalent les options du module `src/modules/observability`, qui anonymise ce qui part vers Sentry : collecte minimale côté SDK, filtrage des e-mails et SIREN/SIRET dans les erreurs, traces et breadcrumbs, et Session Replay entièrement masqué.
+Les trois initialisations de l'application étalent les options du module `src/modules/observability`, qui anonymise ce qui part vers Sentry : collecte minimale côté SDK, filtrage des e-mails et SIREN/SIRET dans les erreurs, traces et breadcrumbs, et Session Replay entièrement masqué. Les traces sont échantillonnées à 10 % en production et à 100 % ailleurs ; `SENTRY_TRACES_SAMPLE_RATE` règle le taux côté serveur (`src/modules/observability/sampling.ts`).
+
+Les pannes de dépendances avalées par l'appelant (WEEZ, SUIT, S3, Valkey, Matomo, file de messages) passent par `captureDependencyFailure` (`src/server/observability/captureDependency.ts`), qui les regroupe par dépendance, n'ajoute qu'un contexte borné et plafonne à un événement par dépendance et par minute. Le worker ne partage pas ce module : son `beforeSend` supprime la requête, le message libre et la valeur des exceptions, et vide les breadcrumbs.
+
+### 12.2 Supervision — le service répond-il, les traitements tournent-ils ?
+
+Un worker dédié, `packages/healthcheck`, sonde les services internes, les partenaires, la chaîne exposée et la fraîcheur des traitements planifiés. Il vit **hors du processus Next.js** : un sondeur embarqué mourrait avec l'application, consommerait sa mémoire et ne verrait jamais la chaîne ingress → passerelle → pods.
+
+Ses trois sorties : l'écran `/admin/etat-des-services` (état courant, traitements en retard, incidents des 30 derniers jours), le **canal Mattermost** (une alerte par panne, un retour par rétablissement), et une ligne JSON `health_check` par relève sur stdout. Le worker écrit son état dans `app_health_probe` (une ligne par sonde, mise à jour) et ses transitions dans `app_health_incident` ; **seules les transitions sont conservées**, jamais un point par relève.
+
+Le runbook, les seuils, la configuration et les limites de périmètre vivent dans [`supervision.md`](supervision.md) et [`runbook-supervision.md`](runbook-supervision.md) — cette section ne les recopie pas.
+
+### 12.3 Lignes stdout — l'historique
+
+Deux familles de lignes JSON partent sur la sortie standard, collectées par la plateforme d'hébergement :
+
+| Ligne | Émetteur | Contenu |
+|---|---|---|
+| `health_check` | worker de supervision | clé de sonde, état, latence, horodatage — la seule matière des tableaux de bord Grafana |
+| `user_activity` | application (tRPC et routes) | action, catégorie, route, statut, code d'erreur, durée, identifiant utilisateur, SIREN, IP tronquée |
+
+Les tableaux de bord Grafana, la conservation de ces lignes et le canal Mattermost sont hors du dépôt ; la liste de ce qui reste à faire est en [`supervision.md` §9](supervision.md#9-ce-qui-reste-à-faire-hors-dépôt). Le détail des journaux et de leurs durées est dans [`journaux-et-conservation.md` §4](journaux-et-conservation.md#4-journaux).
 
 ---
 
@@ -827,7 +895,7 @@ Les trois initialisations étalent les options du module `src/modules/observabil
 |---|---|---|---|
 | Unit | Vitest | `src/modules/**/__tests__/` | ≥ 75% global, **100%** sur `domain/` |
 | E2E | Playwright | `packages/app/src/e2e/` | Au moins une E2E par `page.tsx` |
-| RGAA / a11y | ultra11y (Action) | `.github/workflows/a11y.yaml` · `pnpm --filter app test:a11y` | Gate statique **bloquante** (`fail-on: blocking`) sur PR ; balayage page par page au cron hebdo ou en manuel, non bloquant |
+| RGAA / a11y | ultra11y · bot iterion `rgaa-audit` | `pnpm --filter app test:a11y` · `src/e2e/a11y/` · iterion.cloud | Audit statique **bloquant** (`fail-on: blocking`) au pre-commit et dans `pnpm verify` ; audit complet par Acci (lundi, `/acci`), non bloquant |
 | Intégration BDD | Vitest + Docker | `*.integration.test.ts` | Obligatoire pour code touchant `audit.action_log` ou les scripts de purge (audit, déclarations) |
 
 ### 13.1 Mocks centralisés
@@ -862,7 +930,6 @@ pnpm test:integration  # Tests intégration BDD (nécessite Docker)
 | `preproduction.yaml` | push branche `beta` | Déploiement preprod |
 | `production.yaml` | push tag | Déploiement prod |
 | `release.yml` | manuel | semantic-release (versionnement automatique) |
-| `a11y.yaml` | PR · cron lundi 04:00 UTC · manuel | 3 jobs ultra11y : `a11y-gate` (audit RGAA statique, **bloquante**, commentaire de PR sticky), `a11y-pages` (balayage Playwright + critères de rendu + adjudication, cron/manuel seulement, non bloquant), `a11y-bundle` (fusion en un artefact `ultra11y-rgaa`) |
 | `claude-question.yml` | issue/PR labels | Intégration IA (questions) |
 
 ### 14.2 Kontinuous (déploiement Kubernetes)

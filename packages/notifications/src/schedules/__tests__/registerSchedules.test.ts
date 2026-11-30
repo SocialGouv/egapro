@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { registerSchedules, SCHEDULES } from "../index.js";
+import {
+	COMPLETION_TRACE_RETENTION_SECONDS,
+	registerSchedules,
+	SCHEDULES,
+} from "../index.js";
 
 type BossStub = {
 	createQueue: ReturnType<typeof vi.fn>;
@@ -17,8 +21,14 @@ function buildBoss(): BossStub {
 }
 
 describe("SCHEDULES", () => {
-	it("declares the expected 8 schedules", () => {
-		expect(SCHEDULES.length).toBe(8);
+	it("declares the expected 9 schedules", () => {
+		expect(SCHEDULES.length).toBe(9);
+	});
+
+	it("purges the reminder dedup log once a day", () => {
+		const purge = SCHEDULES.find((s) => s.name === "reminder-log-purge-daily");
+		expect(purge).toBeDefined();
+		expect(purge?.cron).toBe("0 3 * * *");
 	});
 
 	it("drives the deadline reminders from a single daily tick", () => {
@@ -101,8 +111,19 @@ describe("registerSchedules", () => {
 				schedule.name,
 				schedule.cron,
 				{},
-				{ tz: "Europe/Paris" },
+				{
+					tz: "Europe/Paris",
+					deleteAfterSeconds: COMPLETION_TRACE_RETENTION_SECONDS,
+				},
 			);
 		}
+	});
+
+	it("keeps completed jobs long enough for the freshness probes to read them", () => {
+		// A yearly reminder's completion must survive until the next run, not
+		// disappear 7 days later with pg-boss's default.
+		expect(COMPLETION_TRACE_RETENTION_SECONDS).toBeGreaterThan(
+			366 * 24 * 60 * 60,
+		);
 	});
 });

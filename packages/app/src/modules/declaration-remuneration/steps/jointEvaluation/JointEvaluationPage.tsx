@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import {
 	getObligationWorkforce,
 	isCseOpinionRequired,
+	isJointEvaluationWritable,
 	selectJointEvaluationDeadline,
 } from "~/modules/domain";
 import { COMPLIANCE_PATH } from "~/modules/routes";
@@ -38,9 +39,15 @@ export async function JointEvaluationPage() {
 			declarationSiren={data.declaration.siren}
 			declarationYear={currentYear}
 			existingFile={existingFile}
+			isClosedDemarche={data.declaration.status === "demarche_completed"}
 			jointEvaluationDeadline={selectJointEvaluationDeadline(
 				campaignDeadlines,
 				isRevisedJoint,
+			)}
+			jointEvaluationRound={isRevisedJoint ? 2 : 1}
+			writable={isJointEvaluationWritable(
+				data.declaration.status,
+				data.lastTransmission,
 			)}
 		/>
 	);
