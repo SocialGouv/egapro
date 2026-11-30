@@ -8,16 +8,13 @@ import {
 	commentBody,
 	decideStatus,
 	findingKey,
-	foldOutcome,
 	isReviewableUiFile,
+	openCriteria,
 	planComments,
 	postedKeys,
-	refusalReasons,
 	reviewFindings,
 	rightSideLines,
 	SUMMARY_MARKER,
-	sanitizeVerdicts,
-	selectWorklist,
 	summaryBody,
 } from "./review-lib.mjs";
 
@@ -45,10 +42,9 @@ const reviewDoc = (over = {}) => ({
 	uiFiles: ["src/A.tsx"],
 	kept: 3,
 	dropped: 100,
-	asked: ["1.1"],
 	open: [],
+	openRendered: [],
 	findings: [],
-	adjudication: { status: "not-needed" },
 	...over,
 });
 
@@ -72,7 +68,7 @@ test("only shipped interface files are reviewed", () => {
 		assert.ok(!isReviewableUiFile(file), file);
 });
 
-test("the worklist keeps the engine's criteria, caps them and leaves render-only ones open", () => {
+test("the criteria left to a human are the engine's, split by what decides them", () => {
 	const todoItems = [
 		{ criteriaId: "1.1", evidence: [{ file: "a", line: 1 }] },
 		{ criteriaId: "3.2", automatability: "needs-rendering", evidence: [] },
@@ -83,126 +79,21 @@ test("the worklist keeps the engine's criteria, caps them and leaves render-only
 		},
 		{ criteriaId: "8.1", evidence: [] },
 		{ criteriaId: "9.9", evidence: [] },
+		null,
 	];
-	const w = selectWorklist({
+	const open = openCriteria({
 		todoItems,
 		keptCriteria: ["1.1", "3.2", "3.3", "8.1"],
 		pageRead: false,
-		cap: 2,
 	});
-	assert.deepEqual(w.ids, ["1.1", "3.3"]);
-	assert.deepEqual(w.open, ["3.2", "8.1"]);
-	assert.equal(w.items.length, 4);
-	const rendered = selectWorklist({
+	assert.deepEqual(open.code, ["1.1", "3.3", "8.1"]);
+	assert.deepEqual(open.rendered, ["3.2"]);
+	const rendered = openCriteria({
 		todoItems,
 		keptCriteria: ["3.2"],
 		pageRead: true,
-		cap: 0,
 	});
-	assert.deepEqual(rendered.ids, ["3.2"]);
-});
-
-test("verdicts are held to the engine's shapes before the fold", () => {
-	const evidenceById = {
-		1.1: [{ file: "src/A.tsx", line: 12, snippet: "<img src=x>" }],
-		2.1: [{ file: "src/A.tsx", line: 20, snippet: "<iframe>" }],
-		4.1: [],
-		6.1: [{ file: "src/A.tsx", line: 30, snippet: "<a>" }],
-	};
-	const { items, dropped } = sanitizeVerdicts({
-		raw: {
-			verdicts: [
-				{
-					criteriaId: "1.1",
-					verdict: "c",
-					justification: "ok",
-					citations: [{ file: "src/A.tsx", line: 12 }],
-					recommendations: [
-						{ file: "src/A.tsx", line: 12, message: "garder" },
-						{ file: "src/A.tsx", line: 99, message: "hors ancrage" },
-					],
-				},
-				{
-					criteriaId: "2.1",
-					verdict: "C",
-					justification: "x",
-					citations: [{ file: "src/A.tsx", line: 21 }],
-				},
-				{ criteriaId: "4.1", verdict: "NA", justification: "pas de média" },
-				{ criteriaId: "6.1", verdict: "NA", justification: "sans citation" },
-				{ criteriaId: "7.1", verdict: "C", justification: "hors liste" },
-				{ criteriaId: "8.1", verdict: "C", justification: "un" },
-				{ criteriaId: "8.1", verdict: "NC", justification: "deux" },
-				{ criteriaId: "9.1", verdict: "maybe", justification: "?" },
-			],
-		},
-		asked: ["1.1", "2.1", "4.1", "6.1", "8.1", "9.1"],
-		verdicts: ["C", "NC", "NA", "manual"],
-		evidenceById,
-	});
-	assert.deepEqual(
-		items.map((i) => [i.criteriaId, i.verdict]),
-		[
-			["1.1", "C"],
-			["4.1", "NA"],
-		],
-	);
-	assert.equal(
-		items[0].citations[0].snippet,
-		"<img src=x>",
-		"a missing snippet takes the anchor's",
-	);
-	assert.deepEqual(
-		items[0].recommendations.map((r) => r.line),
-		[12],
-	);
-	assert.deepEqual(dropped.map((d) => d.id).sort(), [
-		"2.1",
-		"6.1",
-		"7.1",
-		"8.1",
-		"9.1",
-	]);
-});
-
-test("the fold outcome keeps accepted non-conformities and leaves the rest undecided", () => {
-	const items = [
-		{ criteriaId: "1.1", verdict: "C" },
-		{ criteriaId: "3.3", verdict: "manual", reason: "needs-rendered-dom" },
-		{
-			criteriaId: "11.1",
-			verdict: "NC",
-			findings: [
-				{
-					file: "src/A.tsx",
-					line: 4,
-					message: "Champ sans étiquette.",
-					normativeRef: "11.1.1",
-					severity: "bloquant",
-				},
-			],
-		},
-		{
-			criteriaId: "6.1",
-			verdict: "NC",
-			findings: [
-				{ file: "src/A.tsx", line: 5, message: "x", normativeRef: "6.1" },
-			],
-		},
-	];
-	const out = foldOutcome({
-		items,
-		rejected: ["6.1"],
-		asked: ["1.1", "3.3", "11.1", "6.1", "8.1"],
-	});
-	assert.deepEqual(out.verdicts, { C: ["1.1"], manual: ["3.3"], NC: ["11.1"] });
-	assert.deepEqual(out.undecided, ["3.3", "6.1", "8.1"]);
-	assert.equal(out.findings.length, 1);
-	assert.equal(out.findings[0].ruleId, "agent:11.1");
-	assert.equal(out.findings[0].severity, "bloquant");
-	assert.deepEqual(refusalReasons(["criterion 6.1: no file", "noise"]), {
-		6.1: "no file",
-	});
+	assert.deepEqual(rendered, { code: ["3.2"], rendered: [] });
 });
 
 test("only the new side of a diff's hunks can carry a comment", () => {
@@ -268,14 +159,6 @@ test("the status is informational, fails on the gate severity and errors rather 
 		"error",
 	);
 	assert.equal(status(reviewDoc({ state: "error", reason: "crash" })), "error");
-	assert.equal(
-		status(reviewDoc({ adjudication: { status: "pending" } })),
-		"error",
-	);
-	assert.equal(
-		status(reviewDoc({ adjudication: { status: "failed" } })),
-		"error",
-	);
 	assert.equal(status(reviewDoc(), { publishError: "HTTP 500" }), "error");
 	assert.equal(status(reviewDoc({ state: "nothing" })), "success");
 	assert.equal(status(reviewDoc()), "success");
@@ -303,8 +186,8 @@ test("the status is informational, fails on the gate severity and errors rather 
 	assert.ok(long.description.length <= 140);
 });
 
-test("the sticky summary says when no model ran and links the run", () => {
-	const doc = reviewDoc({ asked: [], adjudication: { status: "not-needed" } });
+test("the sticky summary lists the criteria left to a human and links the run", () => {
+	const doc = reviewDoc({ open: ["1.1", "6.1"], openRendered: ["3.2"] });
 	const body = summaryBody({
 		doc,
 		status: decideStatus({ doc, gateSeverity: "bloquant" }),
@@ -315,12 +198,26 @@ test("the sticky summary says when no model ran and links the run", () => {
 		runUrl: "https://example.test/run/1",
 	});
 	assert.ok(body.startsWith(SUMMARY_MARKER));
-	assert.match(body, /sans appel de modèle/);
+	assert.match(body, /À évaluer à la relecture du code : 1\.1, 6\.1\./);
+	assert.match(body, /À évaluer sur une page rendue : 3\.2\./);
+	assert.match(body, /`\/review gates`/);
+	assert.match(body, /`\/acci`/);
+	assert.doesNotMatch(body, /modèle|arbitr/i);
 	assert.match(
 		body,
 		/\[exécution du workflow\]\(https:\/\/example\.test\/run\/1\)/,
 	);
 	assert.match(body, /informatif et n’est pas un check requis/);
+	const settled = summaryBody({
+		doc: reviewDoc(),
+		status: { state: "success" },
+		unanchored: [],
+		inlineCount: 0,
+		alreadyPosted: 0,
+		stale: "",
+		runUrl: "",
+	});
+	assert.doesNotMatch(settled, /À évaluer|\/acci/);
 	const failed = summaryBody({
 		doc: reviewDoc({ state: "unresolved", reason: "pas de merge-base" }),
 		status: { state: "error" },
@@ -334,65 +231,10 @@ test("the sticky summary says when no model ran and links the run", () => {
 	assert.match(failed, /pas de merge-base/);
 });
 
-test("the sticky summary names the API error when the model never ran", () => {
-	const doc = reviewDoc({
-		adjudication: {
-			status: "failed",
-			error: "authentication_failed — OAuth token revoked",
-		},
-	});
-	const body = summaryBody({
-		doc,
-		status: decideStatus({ doc, gateSeverity: "bloquant" }),
-		unanchored: [],
-		inlineCount: 0,
-		alreadyPosted: 0,
-		stale: "",
-		runUrl: "",
-	});
-	assert.match(body, /aucun verdict exploitable/);
-	assert.match(body, /Cause rapportée par le modèle : `authentication_failed — OAuth token revoked`/);
-});
-
-test("the adjudication prompt and schema stay in step with the engine side", () => {
-	const prompt = read(".github/a11y-review/prompt.md");
-	const keys = new Set(
-		[...prompt.matchAll(/\{\{([A-Z_]+)\}\}/g)].map((m) => m[1]),
-	);
-	assert.deepEqual([...keys].sort(), [
-		"CONTRACT",
-		"CONTRACT_PATH",
-		"FILES",
-		"IDS",
-		"PACKAGE_DIR",
-		"PROTOCOL",
-		"UI_FILES",
-		"WORKSPACE",
-	]);
-	assert.match(prompt, /UNTRUSTED INPUT BOUNDARY/);
-	const schema = JSON.parse(read(".github/a11y-review/verdicts.schema.json"));
-	const verdict = schema.properties.verdicts.items.properties;
-	assert.deepEqual(verdict.verdict.enum, ["C", "NC", "NA", "manual"]);
-	assert.deepEqual(verdict.findings.items.properties.severity.enum, [
-		"bloquant",
-		"majeur",
-		"mineur",
-	]);
-	assert.ok(
-		!JSON.stringify(schema).includes("'"),
-		"the schema is passed single-quoted in claude_args",
-	);
-});
-
-test("the review workflow keeps the model read-only and the status informational", () => {
+test("the review workflow is static only, needs no secret and pins its actions", () => {
 	const workflow = read(".github/workflows/a11y-review.yaml");
-	assert.match(workflow, /--allowedTools "Read,Glob,Grep"/);
-	for (const tool of ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit"])
-		assert.match(
-			workflow,
-			new RegExp(`--disallowedTools "[^"]*\\b${tool}\\b`),
-			tool,
-		);
+	assert.doesNotMatch(workflow, /secrets\./);
+	assert.doesNotMatch(workflow, /claude/i);
 	for (const line of workflow
 		.split("\n")
 		.filter((l) => /^\s*(- )?uses:/.test(l)))

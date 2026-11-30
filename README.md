@@ -186,14 +186,12 @@ Les identifiants (`EGAPRO_PROCONNECT_CLIENT_ID`, `EGAPRO_PROCONNECT_CLIENT_SECRE
 | `promote-test-env.yaml` | manuel (`release`, `target`) | déploie une release sur un env de test persistant (`rgaa` / `perf`) |
 | `release.yml` | manuel (branche `beta`) | semantic-release |
 | `release-alpha.yaml` | manuel (branche `alpha`) | semantic-release — prerelease `-alpha.N` |
-| `release-changelog.yaml` | `release: published`, manuel | changelog FR généré, injecté dans le corps de la release |
 | `db-schema.yaml` | push `alpha`/`master` sur le schéma, manuel | publie la doc de schéma DB sur le wiki |
 | `sync-docs-to-wiki.yaml` | push `alpha`/`master` sur `docs/**`, manuel | miroir `docs/` → wiki |
 | `ticket-end-date.yaml` | PR closed | estampille « End date » sur le board |
-| `claude-question.yml` | issue labellisée `question` | réponse automatique |
-| `a11y-review.yaml` | PR vers `alpha` / `epic/**` touchant l'interface | revue RGAA du diff : commentaires en ligne, synthèse, statut informatif `a11y/rgaa` |
+| `a11y-review.yaml` | PR vers `alpha` / `epic/**` touchant l'interface | revue RGAA statique du diff : commentaires en ligne, synthèse, statut informatif `a11y/rgaa` |
 
-> Accessibilité : dans le dépôt, la revue manuelle `/review gates` (skill `review`, qui lance `review-a11y` sur le diff) ; dans GitHub Actions, `a11y-review.yaml` revoit le diff RGAA de chaque PR (analyse statique, arbitrage en lecture seule des seuls critères que le diff peut affecter, aucun appel de modèle sans fichier d'interface ; statut `a11y/rgaa` informatif, jamais requis ; « Re-run jobs » pour relancer) ; sur iterion.cloud, l'audit RGAA complet est le bot `rgaa-audit` (Acci), à la demande seulement (`/acci` en commentaire d'une PR) ; la revue de code des PR passe par le bot Revi d'iterion. Détail : [`docs/accessibilite-ultra11y.md`](docs/accessibilite-ultra11y.md).
+> Accessibilité : dans le dépôt, la revue manuelle `/review gates` (skill `review`, qui lance `review-a11y` sur le diff) ; dans GitHub Actions, `a11y-review.yaml` revoit le diff RGAA de chaque PR (analyse statique seule, sans modèle ni secret ; les critères de jugement que le diff peut affecter sont listés « à évaluer » pour le relecteur ; statut `a11y/rgaa` informatif, jamais requis ; « Re-run jobs » pour relancer) ; sur iterion.cloud, l'audit RGAA complet est le bot `rgaa-audit` (Acci), à la demande seulement (`/acci` en commentaire d'une PR) ; la revue de code des PR passe par le bot Revi d'iterion. Détail : [`docs/accessibilite-ultra11y.md`](docs/accessibilite-ultra11y.md).
 
 ## Sécurisation de l'API SUIT (via passerelle APISIX)
 

@@ -4,17 +4,14 @@
 // the run directory, which publish-review.mjs turns into comments and a commit status.
 //
 //   node scripts/a11y/review-engine.mjs static --base-ref <branch> [--base-rev <rev>]
-//       [--model-available true|false]
-//       diff scope (merge-base with origin/<branch>, or with <rev> for a local run) → audit of the changed interface files →
-//       `verify --manual --since` worklist, capped at MAX_CRITERIA. No model, no secret.
-//   node scripts/a11y/review-engine.mjs prompt --out <file>
-//       the adjudication prompt: .github/a11y-review/prompt.md + adjudication-protocol.md + worklist.
-//   node scripts/a11y/review-engine.mjs fold --verdicts <file> [--model <id>] [--execution-file <file>]
-//       the model's verdicts, held to the engine's shapes, folded by `verify --apply`.
+//       diff scope (merge-base with origin/<branch>, or with <rev> for a local run) → audit of the
+//       changed interface files → `verify --manual --since`: the findings on the diff, and the
+//       criteria the diff can affect that no static rule decides, left « à évaluer » for a human.
+//       Static only: no model, no secret.
 //
-// Common: --run-dir <dir> (default packages/app/.ultra11y/review, ignored by git and by the
-// engine's diff scope). Exit 1 when the review document says the review failed (state error /
-// unresolved): the document is still written, so the publish step can explain it.
+// --run-dir <dir> (default packages/app/.ultra11y/review, ignored by git and by the engine's diff
+// scope). Exit 1 when the review document says the review failed (state error / unresolved): the
+// document is still written, so the publish step can explain it.
 
 import { spawnSync } from "node:child_process";
 import {
@@ -24,18 +21,14 @@ import {
 	readFileSync,
 	writeFileSync,
 } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
 	engineFinding,
-	foldOutcome,
 	isReviewableUiFile,
-	MAX_CRITERIA,
+	openCriteria,
 	PACKAGE_DIR,
-	refusalReasons,
-	sanitizeVerdicts,
-	selectWorklist,
 } from "./review-lib.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -58,11 +51,6 @@ const { positionals, values } = parseArgs({
 		},
 		"base-ref": { type: "string" },
 		"base-rev": { type: "string" },
-		"model-available": { type: "string", default: "false" },
-		out: { type: "string" },
-		verdicts: { type: "string" },
-		model: { type: "string", default: "" },
-		"execution-file": { type: "string", default: "" },
 	},
 });
 const RUN = resolve(values["run-dir"]);
@@ -102,13 +90,9 @@ function setOutput(name, value) {
 function finish(doc) {
 	writeJson(DOC, doc);
 	setOutput("state", doc.state);
-	setOutput(
-		"adjudicate",
-		doc.adjudication?.status === "pending" ? "true" : "false",
-	);
-	const asked = (doc.asked ?? []).length;
+	const open = (doc.open ?? []).length + (doc.openRendered ?? []).length;
 	console.log(
-		`a11y-review: ${doc.state}${doc.reason ? ` (${doc.reason})` : ""} — ${(doc.uiFiles ?? []).length} interface file(s), ${doc.kept ?? 0} criteria kept, ${asked} asked, ${(doc.findings ?? []).length} finding(s), adjudication ${doc.adjudication?.status ?? "-"}`,
+		`a11y-review: ${doc.state}${doc.reason ? ` (${doc.reason})` : ""} — ${(doc.uiFiles ?? []).length} interface file(s), ${doc.kept ?? 0} criteria kept, ${open} left to a human, ${(doc.findings ?? []).length} finding(s)`,
 	);
 	process.exit(doc.state === "error" || doc.state === "unresolved" ? 1 : 0);
 }
@@ -128,10 +112,9 @@ function staticStage() {
 		kept: 0,
 		dropped: 0,
 		keptCriteria: [],
-		asked: [],
 		open: [],
+		openRendered: [],
 		findings: [],
-		adjudication: { status: "not-needed" },
 	};
 	const unresolved = (reason) =>
 		finish({ ...doc, state: "unresolved", reason });
@@ -243,9 +226,6 @@ function staticStage() {
 		!Array.isArray(review.findings)
 	)
 		failed("review.json n’est pas le document schemaVersion 1 attendu");
-	const contractPath = join(dirname(worklist.mdPath), "ADJUDICATE.contract.md");
-	if (!existsSync(contractPath))
-		failed("verify --manual n’a pas écrit ADJUDICATE.contract.md");
 
 	doc.findings = review.findings.map(engineFinding);
 	doc.kept = scope.kept ?? scope.keptCriteria.length;
@@ -253,196 +233,20 @@ function staticStage() {
 	doc.keptCriteria = scope.keptCriteria.map(String);
 
 	const todo = readJson(worklist.todoPath);
-	const skeleton = readJson(worklist.verdictsPath);
-	const pageRead = (auditScope.pagesAudited ?? []).length > 0;
-	const { ids, open, items } = selectWorklist({
+	const { code, rendered } = openCriteria({
 		todoItems: todo.items,
 		keptCriteria: doc.keptCriteria,
-		pageRead,
-		cap: MAX_CRITERIA,
+		pageRead: (auditScope.pagesAudited ?? []).length > 0,
 	});
-	const itemsDir = join(RUN, "items");
-	for (const item of items)
-		writeJson(join(itemsDir, `${item.criteriaId}.json`), item);
-	// Paths relative to the run directory: the adjudication job downloads it into its own checkout.
-	writeJson(join(RUN, "worklist.json"), {
-		ids,
-		open,
-		itemsDir: relative(RUN, itemsDir),
-		briefsDir: relative(RUN, worklist.itemsDir),
-		contractPath: relative(RUN, contractPath),
-		verdictsPath: relative(RUN, worklist.verdictsPath),
-		contract: skeleton.contract ?? {},
-	});
-	doc.asked = ids;
-	doc.open = open;
-	doc.adjudication = {
-		status: ids.length
-			? values["model-available"] === "true"
-				? "pending"
-				: "skipped-no-token"
-			: "not-needed",
-	};
-	if (doc.adjudication.status === "skipped-no-token")
-		doc.open = [...ids, ...open];
+	doc.open = code;
+	doc.openRendered = rendered;
 	finish(doc);
 }
 
-function promptStage() {
-	if (!values.out) throw new Error("prompt: --out <file> is required");
-	const doc = readJson(DOC);
-	const worklist = readJson(join(RUN, "worklist.json"));
-	const template = readFileSync(
-		join(ROOT, ".github", "a11y-review", "prompt.md"),
-		"utf8",
+if (positionals[0] !== "static") {
+	console.error(
+		"usage: review-engine.mjs static --base-ref <branch> [options]",
 	);
-	const protocol = readFileSync(
-		join(ROOT, ".github", "a11y-review", "adjudication-protocol.md"),
-		"utf8",
-	);
-	const files = worklist.ids
-		.map(
-			(id) =>
-				`- ${id} — evidence: ${join(RUN, worklist.itemsDir, `${id}.json`)} — brief: ${join(RUN, worklist.briefsDir, `${id}.md`)}`,
-		)
-		.join("\n");
-	const fill = {
-		WORKSPACE: ROOT,
-		PACKAGE_DIR: join(ROOT, PACKAGE_DIR),
-		IDS: worklist.ids.join(", "),
-		FILES: files,
-		CONTRACT_PATH: join(RUN, worklist.contractPath),
-		CONTRACT: JSON.stringify(worklist.contract, null, 2),
-		UI_FILES: doc.uiFiles.map((f) => `- ${f}`).join("\n"),
-		PROTOCOL: protocol,
-	};
-	const prompt = template.replace(/\{\{([A-Z_]+)\}\}/g, (match, key) =>
-		key in fill ? fill[key] : match,
-	);
-	writeFileSync(values.out, prompt);
-	console.log(
-		`a11y-review: prompt for ${worklist.ids.length} criteria → ${values.out}`,
-	);
-}
-
-/** The adjudicator's own accounting, from claude-code-action's execution file, when readable. */
-function executionMeta(file) {
-	if (!file || !existsSync(file)) return {};
-	try {
-		const log = readJson(file);
-		const messages = Array.isArray(log) ? log : [];
-		const meta = {};
-		const result = [...messages].reverse().find((m) => m?.type === "result");
-		if (result && Number.isInteger(result.num_turns))
-			meta.turns = result.num_turns;
-		// An API failure (revoked token, quota, unknown model) never reaches the model: the CLI
-		// records it as a synthetic assistant message. Surface it so the summary names the cause.
-		const apiError = messages.find(
-			(m) => m?.type === "assistant" && m.is_api_error_message,
-		);
-		if (apiError) {
-			const text = (apiError.message?.content ?? [])
-				.map((c) => c?.text ?? "")
-				.join(" ")
-				.trim();
-			meta.error = [apiError.error, text].filter(Boolean).join(" — ");
-		}
-		return meta;
-	} catch {
-		return {};
-	}
-}
-
-function foldStage() {
-	const doc = readJson(DOC);
-	const worklist = readJson(join(RUN, "worklist.json"));
-	const asked = worklist.ids.map(String);
-	const meta = {
-		model: values.model,
-		...executionMeta(values["execution-file"]),
-	};
-	let raw = null;
-	try {
-		raw = values.verdicts ? readJson(values.verdicts) : null;
-	} catch {
-		raw = null;
-	}
-	if (raw === null) {
-		doc.adjudication = { status: "failed", ...meta };
-		doc.open = [...asked, ...worklist.open];
-		finish(doc);
-	}
-	const evidenceById = Object.fromEntries(
-		asked.map((id) => [
-			id,
-			readJson(join(RUN, worklist.itemsDir, `${id}.json`)).evidence ?? [],
-		]),
-	);
-	const { items, dropped } = sanitizeVerdicts({
-		raw,
-		asked,
-		verdicts: worklist.contract.verdicts,
-		evidenceById,
-	});
-	const skeleton = readJson(join(RUN, worklist.verdictsPath));
-	const adjudicationPath = join(RUN, "adjudication.json");
-	// The skeleton carries the worklist's diff scope: the fold re-derives the evidence under it.
-	writeJson(adjudicationPath, { ...skeleton, items });
-	let rejected = [];
-	let reasons = {};
-	let applied = 0;
-	if (items.length) {
-		const r = engine([
-			"verify",
-			"--apply",
-			adjudicationPath,
-			"--in",
-			join(RUN, "audit-latest.json"),
-			"--out",
-			RUN,
-			"--json",
-			...STANDARD,
-		]);
-		// verify --apply: 0 = nothing refused, 1 = some verdicts refused (data), anything else a crash.
-		let out = null;
-		try {
-			out = JSON.parse(r.stdout);
-		} catch {
-			out = null;
-		}
-		if (
-			(r.code !== 0 && r.code !== 1) ||
-			!out ||
-			(r.code === 0) !== (out.ok === true) ||
-			!Array.isArray(out.rejectedCriteria)
-		)
-			finish({
-				...doc,
-				state: "error",
-				reason: `ultra11y verify --apply, code ${r.code} : ${tail(r.stderr)}`,
-			});
-		applied = Number(out.applied ?? 0);
-		rejected = out.rejectedCriteria.map(String);
-		reasons = refusalReasons(out.issues);
-	}
-	const outcome = foldOutcome({ items, rejected, asked });
-	doc.findings = [...doc.findings, ...outcome.findings];
-	doc.open = [...outcome.undecided, ...worklist.open];
-	doc.adjudication = {
-		status: "done",
-		...meta,
-		applied,
-		verdicts: outcome.verdicts,
-		rejected: rejected.map((id) => ({ id, issue: reasons[id] ?? "" })),
-		droppedByBot: dropped,
-	};
-	finish(doc);
-}
-
-const stages = { static: staticStage, prompt: promptStage, fold: foldStage };
-const stage = stages[positionals[0]];
-if (!stage) {
-	console.error("usage: review-engine.mjs static|prompt|fold [options]");
 	process.exit(2);
 }
-stage();
+staticStage();

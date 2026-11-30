@@ -22,34 +22,27 @@ Trois surfaces, et seulement trois :
   sortie de brouillon) qui touche un fichier d'interface de `packages/app/src` ; ni brouillon, ni
   fork, ni Dependabot / Renovate. Il ne revoit **que le diff** : les fichiers d'interface modifiés
   depuis la merge-base (`tsx`, `jsx`, `html`, `css`, `scss` ; tests, specs, e2e, stories et mocks
-  exclus). Trois jobs :
-  1. **analyse statique**, sans secret : la devDependency ultra11y (≥ 9.7.0, SocialGouv/ultra11y#240)
+  exclus). **Analyse statique seule : aucun modèle, aucun secret.** Deux jobs :
+  1. **analyse statique** : la devDependency ultra11y (≥ 9.7.0, SocialGouv/ultra11y#240)
      lance `audit <fichiers modifiés> --since <merge-base> --graph --jsx --standard rgaa`, puis
-     `verify --manual --since <merge-base>`, qui ne garde que les critères que le changement peut
-     affecter (25 au plus ; le reste reste « à évaluer » et la synthèse le nomme). **Une PR sans
-     fichier d'interface, ou sans critère à arbitrer, ne coûte aucun appel de modèle** ;
-  2. **arbitrage**, seulement s'il reste des critères et que le secret `CLAUDE_CODE_OAUTH_TOKEN`
-     est disponible : un seul modèle (`claude-opus-5-5` via `claude-code-action`, 80 tours au plus)
-     tranche ces critères en **lecture seule** — outils `Read`, `Glob`, `Grep`, rien d'autre (ni
-     shell, ni écriture, ni web, ni MCP) ; ses verdicts reviennent en sortie structurée, le contenu
-     de la PR lui est présenté comme non fiable (injection de prompt), et le job échoue si l'arbre
-     de travail a bougé. Le prompt et le protocole sont dans
-     [`.github/a11y-review/`](../.github/a11y-review/), portés du bot iterion `rgaa-review`. Le
-     workflow écarte d'abord les verdicts mal formés ou dont une citation n'est pas une ancre
-     moissonnée pour le critère, puis le repli du moteur (`verify --apply`) refuse tout verdict non
-     justifié ; refus et écarts sont listés dans la synthèse ;
-  3. **publication** (`scripts/a11y/publish-review.mjs`) : des commentaires de revue en ligne
+     `verify --manual --since <merge-base>`, qui ne garde que les constats et les critères que le
+     changement peut affecter. Les critères qu'aucune règle statique ne tranche restent « à
+     évaluer » par un humain, séparés en deux listes : ceux qu'une relecture du code suffit à
+     trancher, et ceux qui demandent une page rendue ;
+  2. **publication** (`scripts/a11y/publish-review.mjs`) : des commentaires de revue en ligne
      (critère RGAA, gravité, remédiation) **seulement sur les lignes du diff**, chacun une seule
      fois d'un push à l'autre ; **un** commentaire de synthèse en français, édité en place
-     (critères jugés, refus, reste « à évaluer », constats hors diff, mention « sans appel de
-     modèle » quand aucun modèle n'a tourné, lien vers l'exécution) ; et le statut de commit
-     **informatif** `a11y/rgaa`. Une PR sans rien à relire ne reçoit que le statut.
+     (constats par gravité, critères « à évaluer », constats hors diff, lien vers l'exécution) ;
+     et le statut de commit **informatif** `a11y/rgaa`. Une PR sans rien à relire ne reçoit que
+     le statut. Pour les critères « à évaluer », la synthèse renvoie à **`/review gates`** en
+     local (skill `review-a11y` sur le diff) ou à **`/acci`** sur la PR (audit complet d'iterion,
+     à la demande).
 
-  **`a11y/rgaa` n'est pas, et ne doit jamais devenir, un check requis** : un verdict RGAA arbitré
-  reste un jugement que le moteur peut laisser « à évaluer ». Il vaut `failure` quand un constat
+  **`a11y/rgaa` n'est pas, et ne doit jamais devenir, un check requis** : les critères de jugement
+  restent « à évaluer » et l'analyse statique ne les tranche pas. Il vaut `failure` quand un constat
   atteint la gravité `bloquant` (la convention `gate_severity` du bot iterion), `success` sinon,
   et `error` — jamais un vert silencieux — quand le diff n'a pas pu être lu, que le moteur a
-  échoué, que l'arbitrage n'a pas abouti ou que la publication est incomplète. **Relancer la
+  échoué ou que la publication est incomplète. **Relancer la
   revue** : « Re-run jobs » sur l'exécution du workflow (un nouveau push la relance aussi et
   annule le passage en cours).
 
@@ -77,11 +70,17 @@ et le 1er du mois) sont en pause sur iterion.cloud : un audit complet adjuge env
 par un modèle et coûte cher, alors que revoir seulement ce qu'une PR change coûte moins et sert
 davantage. La revue GitHub Actions couvre chaque PR ; Acci reste pour un état complet de la grille.
 
+**Pourquoi la revue des PR n'appelle aucun modèle.** L'équipe n'utilise plus de modèle dans la CI
+(le secret qui l'authentifiait est révoqué) : la revue RGAA des PR s'arrête à ce que le moteur
+établit seul, et les critères de jugement reviennent au relecteur humain, outillé par
+`/review gates` en local ou `/acci` à la demande.
+
 **Pourquoi l'accessibilité revient dans GitHub Actions.** #4899 (PR #5292) l'en avait sortie : les
 workflows d'alors rejouaient un audit sans arbitrage, ou épinglaient une Action retirée. Le
 product owner a décidé d'avoir une revue RGAA sur chaque PR, dans le dépôt, sans dépendre
-d'iterion : c'est la forme du bot iterion `rgaa-review`, bornée au diff, sur la devDependency
-elle-même (pas de second pin à tenir).
+d'iterion : c'est la forme du bot iterion `rgaa-review` (commentaires, synthèse, statut), bornée
+au diff et réduite à son analyse statique, sur la devDependency elle-même (pas de second pin à
+tenir).
 
 La revue de code générale des PR passe, elle, par le bot iterion **Revi** (la revue RGAA ne la
 remplace pas).
@@ -113,7 +112,7 @@ vers la devDependency) : `audit --since origin/alpha`, puis `affected` et `scan 
 puis, pendant #4899, deux workflows (`a11y.yaml` : gate statique, balayage Playwright, bot
 installé par `ITERION_VERSION` ; un premier `a11y-review.yaml` : `review-a11y` sans modèle et
 commentaire par critère RGAA), retirés par #5292. L'actuel `a11y-review.yaml` n'en reprend que le
-nom : il ne lit que le diff et arbitre ce que le moteur ne tranche pas.
+nom : il ne lit que le diff et laisse à un humain ce que le moteur ne tranche pas.
 
 ### Le registre de verdicts, et pourquoi il est revenu
 
