@@ -1,6 +1,6 @@
 import { HeadBucketCommand, S3Client } from "@aws-sdk/client-s3";
 
-import { sanitizeMessage } from "../sanitize.js";
+import { describeError } from "./errors.js";
 import { startTimer } from "./timing.js";
 import type { Probe, ProbeStatus } from "./types.js";
 
@@ -62,7 +62,7 @@ export function createS3Probe({
 				return {
 					status: statusFromError(error),
 					latencyMs: elapsed(),
-					message: sanitizeMessage(error, secrets),
+					message: describeError(error, secrets),
 				};
 			}
 		},

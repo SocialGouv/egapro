@@ -138,3 +138,49 @@ export async function persistProbeResult(
 		return { plan, previous };
 	});
 }
+
+/**
+ * Seeds the in-memory state from the last persisted run, so a restart during an
+ * outage neither repeats the threshold alert nor loses the recovery decision.
+ */
+export async function loadProbeStates(
+	sql: Sql,
+	states: Map<string, PreviousProbeState>,
+): Promise<void> {
+	const rows = await sql<
+		{
+			key: string;
+			status: ProbeStatus;
+			consecutiveFailures: number;
+			changedAt: Date;
+		}[]
+	>`
+		SELECT key, status, consecutive_failures AS "consecutiveFailures",
+			changed_at AS "changedAt"
+		FROM app_health_probe
+	`;
+
+	for (const row of rows) {
+		states.set(row.key, {
+			status: row.status,
+			consecutiveFailures: row.consecutiveFailures,
+			changedAt: row.changedAt,
+		});
+	}
+}
+
+/**
+ * Drops the rows of probes this worker no longer runs.
+ *
+ * A probe removed from the code kept its last status forever, so the screen
+ * showed a probe that no longer existed as "inconnu" or green — supervision
+ * coverage looked wider than it was. The worker owns its rows; incidents fall
+ * with the foreign key cascade.
+ */
+export async function pruneProbeStates(
+	sql: Sql,
+	keys: readonly string[],
+): Promise<void> {
+	if (keys.length === 0) return;
+	await sql`DELETE FROM app_health_probe WHERE key NOT IN ${sql(keys)}`;
+}

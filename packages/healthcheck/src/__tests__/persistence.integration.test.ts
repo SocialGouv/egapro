@@ -1,7 +1,12 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { persistProbeResult } from "../persistence.js";
+import {
+	loadProbeStates,
+	persistProbeResult,
+	type PreviousProbeState,
+	pruneProbeStates,
+} from "../persistence.js";
 import type { Probe, ProbeResult } from "../probes/types.js";
 
 const probe: Probe = {
@@ -256,5 +261,36 @@ describe("persistProbeResult", () => {
 		`;
 
 		expect(rows[0]?.count).toBe("0");
+	});
+
+	it("seeds the in-memory state from the last persisted run", async () => {
+		await persistProbeResult(sql, { probe, result: healthy, checkedAt: at(0) });
+		await persistProbeResult(sql, { probe, result: down, checkedAt: at(1) });
+
+		const states = new Map<string, PreviousProbeState>();
+		await loadProbeStates(sql, states);
+
+		expect(states.get("postgres-app")).toEqual({
+			status: "unavailable",
+			consecutiveFailures: 1,
+			changedAt: at(1),
+		});
+	});
+
+	it("drops the rows of probes this worker no longer runs", async () => {
+		await persistProbeResult(sql, { probe, result: healthy, checkedAt: at(0) });
+		await persistProbeResult(sql, {
+			probe: { ...probe, key: "suit-cse-files" },
+			result: down,
+			checkedAt: at(1),
+		});
+
+		await pruneProbeStates(sql, ["postgres-app"]);
+
+		const keys = await sql<{ key: string }[]>`
+			SELECT key FROM app_health_probe ORDER BY key
+		`;
+		expect(keys).toEqual([{ key: "postgres-app" }]);
+		expect(await readIncidents()).toEqual([]);
 	});
 });

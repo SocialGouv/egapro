@@ -234,6 +234,28 @@ spec:
                   name: smtp-app
                   key: MAILER_SMTP_SSL
                   optional: true
+          # Liveness: this worker has no HTTP server, so the kubelet cannot
+          # call a route. The heartbeat file is touched after every probe run,
+          # whatever its outcome: a frozen scheduler or event loop stops
+          # touching it and the pod is restarted, while a database outage keeps
+          # producing `unavailable` results and therefore keeps it fresh.
+          livenessProbe:
+            exec:
+              command:
+                - node
+                - -e
+                - |
+                  const fs = require("node:fs");
+                  try {
+                    const age = Date.now() - fs.statSync("/tmp/healthcheck-heartbeat").mtimeMs;
+                    process.exit(age < 300000 ? 0 : 1);
+                  } catch {
+                    process.exit(1);
+                  }
+            initialDelaySeconds: 90
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
           resources:
             requests:
               cpu: 20m

@@ -48,7 +48,7 @@ describe("postgres probe", () => {
 		);
 
 		expect(result.status).toBe("unavailable");
-		expect(result.message).toBe("connect ECONNREFUSED 10.0.0.4:5432");
+		expect(result.message).toBe("connexion refusée");
 	});
 
 	it("is misconfigured when the credentials are refused", async () => {

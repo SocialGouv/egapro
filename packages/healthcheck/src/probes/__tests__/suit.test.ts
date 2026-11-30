@@ -6,7 +6,6 @@ import {
 	certificateResult,
 	createSuitCertificateProbe,
 	createSuitCseProbe,
-	createSuitFilesProbe,
 	createSuitGipMdsProbe,
 	readClientCertificateNotAfter,
 } from "../suit.js";
@@ -169,99 +168,6 @@ describe("createSuitGipMdsProbe", () => {
 			status: "misconfigured",
 			message: "SUIT refuse le certificat client (HTTP 403)",
 		});
-	});
-});
-
-describe("createSuitFilesProbe", () => {
-	const gateway = { baseUrl: "https://api-suit.example.gouv.fr", apiKey: "k" };
-
-	it("is misconfigured without a gateway or a reference SIREN", async () => {
-		const result = await createSuitFilesProbe({
-			gateway: null,
-			referenceSiren: SIREN,
-			secrets: [],
-		}).probe(new AbortController().signal);
-
-		expect(result).toMatchObject({
-			status: "misconfigured",
-			message: "non configuré",
-		});
-	});
-
-	it("reads the file route through the gateway, for the current year", async () => {
-		const fetchImpl = vi.fn(async () => jsonResponse(200, []));
-
-		await createSuitFilesProbe({
-			gateway,
-			referenceSiren: SIREN,
-			secrets: [],
-			fetchImpl: fetchImpl as unknown as typeof fetch,
-			now: () => NOW,
-		}).probe(new AbortController().signal);
-
-		const [url, init] = fetchImpl.mock.calls[0] as unknown as [
-			URL,
-			RequestInit,
-		];
-		expect(url.toString()).toBe(
-			`https://api-suit.example.gouv.fr/api/v1/files?siren=${SIREN}&year=2026`,
-		);
-		expect(init.headers).toMatchObject({ Authorization: "Bearer k" });
-	});
-
-	it("turns a refused key into a misconfiguration", async () => {
-		const result = await createSuitFilesProbe({
-			gateway,
-			referenceSiren: SIREN,
-			secrets: [],
-			fetchImpl: (async () => jsonResponse(401)) as unknown as typeof fetch,
-		}).probe(new AbortController().signal);
-
-		expect(result).toMatchObject({
-			status: "misconfigured",
-			message: "clé du consumer de supervision refusée",
-		});
-	});
-
-	it("turns a 5xx into an outage", async () => {
-		const result = await createSuitFilesProbe({
-			gateway,
-			referenceSiren: SIREN,
-			secrets: [],
-			fetchImpl: (async () => jsonResponse(503)) as unknown as typeof fetch,
-		}).probe(new AbortController().signal);
-
-		expect(result).toMatchObject({ status: "unavailable" });
-	});
-
-	it("flags a 200 that is not JSON", async () => {
-		const result = await createSuitFilesProbe({
-			gateway,
-			referenceSiren: SIREN,
-			secrets: [],
-			fetchImpl: (async () =>
-				new Response("<html>maintenance</html>", {
-					status: 200,
-					headers: { "content-type": "text/html" },
-				})) as unknown as typeof fetch,
-		}).probe(new AbortController().signal);
-
-		expect(result).toMatchObject({
-			status: "degraded",
-			message: "réponse non JSON",
-		});
-	});
-
-	it("counts a 404 as an answer: the chain works, the data does not exist", async () => {
-		const result = await createSuitFilesProbe({
-			gateway,
-			referenceSiren: SIREN,
-			secrets: [],
-			fetchImpl: (async () =>
-				jsonResponse(404, { error: "not found" })) as unknown as typeof fetch,
-		}).probe(new AbortController().signal);
-
-		expect(result.status).toBe("operational");
 	});
 });
 

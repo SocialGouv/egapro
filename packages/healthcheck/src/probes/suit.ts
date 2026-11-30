@@ -7,7 +7,6 @@ import type { Probe, ProbeStatus } from "./types.js";
 
 const CSE_TIMEOUT_MS = 10_000;
 const GIP_METADATA_TIMEOUT_MS = 30_000;
-const FILES_TIMEOUT_MS = 10_000;
 const DAY_MS = 86_400_000;
 /** Below a week, an expiring certificate is red, not orange. */
 const CERTIFICATE_URGENT_DAYS = 7;
@@ -186,121 +185,6 @@ export function createSuitGipMdsProbe({
 			}
 		},
 	};
-}
-
-export type SuitFilesProbeOptions = {
-	gateway: { baseUrl: string; apiKey: string } | null;
-	referenceSiren: string | null;
-	secrets: readonly string[];
-	intervalSeconds?: number;
-	timeoutMs?: number;
-	fetchImpl?: typeof fetch;
-	now?: () => Date;
-};
-
-/**
- * The file route SUIT consumes, end to end behind APISIX.
- *
- * A probe never deposits anything: a test CSE opinion would pollute a real
- * company's data. What is checked is the read side — the gateway key, the
- * WAF, the app route and a readable JSON answer — not a real deposit. The
- * absence of a write check is a documented limit, not an oversight.
- */
-export function createSuitFilesProbe({
-	gateway,
-	referenceSiren,
-	secrets,
-	intervalSeconds = 60,
-	timeoutMs = FILES_TIMEOUT_MS,
-	fetchImpl = fetch,
-	now = () => new Date(),
-}: SuitFilesProbeOptions): Probe {
-	return {
-		key: "suit-cse-files",
-		label: "SUIT (fichiers avis CSE)",
-		criticality: "important",
-		kind: "exposed",
-		intervalSeconds,
-		timeoutMs,
-		async probe() {
-			if (!gateway || !referenceSiren) {
-				return {
-					status: "misconfigured",
-					latencyMs: 0,
-					message: "non configuré",
-				};
-			}
-
-			const elapsed = startTimer();
-			try {
-				const response = await fetchImpl(
-					filesUrl(gateway.baseUrl, referenceSiren, now()),
-					{
-						headers: {
-							Accept: "application/json",
-							Authorization: `Bearer ${gateway.apiKey}`,
-						},
-						signal: AbortSignal.timeout(timeoutMs),
-					},
-				);
-
-				const outage = suitTransportStatus(response.status);
-				if (outage === "misconfigured") {
-					return {
-						status: outage,
-						latencyMs: elapsed(),
-						message: "clé du consumer de supervision refusée",
-					};
-				}
-				if (outage) {
-					return {
-						status: outage,
-						latencyMs: elapsed(),
-						message: `l'API fichiers répond ${response.status}`,
-					};
-				}
-
-				if (response.ok && !isJson(response)) {
-					return {
-						status: "degraded",
-						latencyMs: elapsed(),
-						message: "réponse non JSON",
-					};
-				}
-
-				return {
-					status: "operational",
-					latencyMs: elapsed(),
-					...(response.ok
-						? {}
-						: { message: `l'API fichiers répond ${response.status}` }),
-				};
-			} catch (error) {
-				return {
-					status: "unavailable",
-					latencyMs: elapsed(),
-					message: describeError(
-						error,
-						secrets,
-						"connexion à l'API fichiers impossible",
-					),
-				};
-			}
-		},
-	};
-}
-
-function filesUrl(baseUrl: string, siren: string, at: Date): URL {
-	const url = new URL("/api/v1/files", baseUrl);
-	url.searchParams.set("siren", siren);
-	url.searchParams.set("year", String(at.getUTCFullYear()));
-	return url;
-}
-
-function isJson(response: Response): boolean {
-	return (response.headers.get("content-type") ?? "")
-		.toLowerCase()
-		.includes("application/json");
 }
 
 export type SuitCertificateProbeOptions = {

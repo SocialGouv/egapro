@@ -1,6 +1,6 @@
 import type { Sql } from "postgres";
 
-import { sanitizeMessage } from "../sanitize.js";
+import { describeError } from "./errors.js";
 import { startTimer } from "./timing.js";
 import type { Probe, ProbeStatus } from "./types.js";
 
@@ -38,7 +38,7 @@ export function createPostgresProbe({
 				return {
 					status: statusFromError(error),
 					latencyMs: elapsed(),
-					message: sanitizeMessage(error, secrets),
+					message: describeError(error, secrets),
 				};
 			}
 		},

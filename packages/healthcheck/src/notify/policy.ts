@@ -44,7 +44,9 @@ export type NotificationInput = {
  *
  * - `low` probes never notify: they are visible on the screen only.
  * - `critical` and `important` alert on the run that reaches
- *   `alertAfterFailures` consecutive failures, exactly once per outage.
+ *   `alertAfterFailures` consecutive failures, exactly once per outage, and
+ *   again when the outage gets worse (`degraded` → `unavailable`): a certificate
+ *   warns at J-30 and expires at J-0, the second event must not be silent.
  * - `misconfigured` alerts immediately: the worker itself is misconfigured, and
  *   waiting three cycles would not make it disappear.
  * - A recovery is sent only if an alert was actually sent, which the persisted
@@ -100,7 +102,22 @@ export function decideNotification(
 		return previous.status === "misconfigured" ? null : notification("alert");
 	}
 
-	return consecutiveFailures === alertAfterFailures
-		? notification("alert")
-		: null;
+	const reachedThreshold = consecutiveFailures === alertAfterFailures;
+	const worsened =
+		previous.consecutiveFailures >= alertAfterFailures &&
+		SEVERITY[status] > SEVERITY[previous.status];
+
+	return reachedThreshold || worsened ? notification("alert") : null;
 }
+
+/**
+ * Ordering used to detect that an ongoing outage deteriorated. Only compared
+ * between two failing states: `operational` and the threshold rule are handled
+ * above, and `misconfigured` has its own immediate alert.
+ */
+const SEVERITY: Record<ProbeStatus, number> = {
+	operational: 0,
+	misconfigured: 1,
+	degraded: 2,
+	unavailable: 3,
+};

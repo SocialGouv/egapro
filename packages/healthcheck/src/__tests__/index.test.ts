@@ -11,6 +11,7 @@ const JOB_PROBE_KEYS = [
 	"job-export-generate",
 	"job-gip-mds-import",
 	"job-declaration-cleanup",
+	"job-user-cleanup",
 	"job-audit-cleanup",
 	...REMINDER_SCHEDULES.map((schedule) => schedule.key),
 	"job-email-notification-queue",
@@ -116,7 +117,6 @@ describe("buildProbes", () => {
 			"weez",
 			"ingress",
 			"public-api",
-			"suit-cse-files",
 			"suit-gateway",
 		]);
 	});
@@ -142,7 +142,6 @@ describe("buildProbes", () => {
 		expect(intervalOf("ingress")).toBe(300);
 		expect(intervalOf("public-api")).toBe(300);
 		expect(intervalOf("suit-gateway")).toBe(300);
-		expect(intervalOf("suit-cse-files")).toBe(300);
 	});
 
 	it("adds the mTLS SUIT probes when the certificate and the SIREN are configured", () => {
@@ -160,9 +159,7 @@ describe("buildProbes", () => {
 
 		expect(keys).toContain("suit-cse");
 		expect(keys).toContain("suit-gip-mds");
-		expect(keys.indexOf("suit-cse")).toBeLessThan(
-			keys.indexOf("suit-cse-files"),
-		);
+		expect(keys).not.toContain("suit-cse-files");
 	});
 
 	it("keeps the probes of unconfigured services instead of dropping them", () => {

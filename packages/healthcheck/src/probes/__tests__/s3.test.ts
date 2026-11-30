@@ -97,7 +97,7 @@ describe("s3 probe", () => {
 		}).probe(new AbortController().signal);
 
 		expect(result.status).toBe("unavailable");
-		expect(result.message).toBe("getaddrinfo ENOTFOUND s3");
+		expect(result.message).toBe("hôte introuvable");
 	});
 
 	it("keeps the access key, the secret and the signed URL out of the message", async () => {

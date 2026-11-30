@@ -79,9 +79,9 @@ Ten probes a minute would write ~14 000 rows a day if every tick were kept, so
 the current state is an `INSERT … ON CONFLICT (key) DO UPDATE` and only
 transitions are appended.
 
-The tables belong to `packages/app` (Drizzle migrations, `drizzle/0063_*` to
-`drizzle/0064_*`). This workspace never imports the Next.js app: it speaks raw
-SQL through `postgres`, and `src/__tests__/persistence.integration.test.ts` runs
+The tables belong to `packages/app` (Drizzle migration `drizzle/0067_*`).
+This workspace never imports the Next.js app: it speaks raw SQL through
+`postgres`, and `src/__tests__/persistence.integration.test.ts` runs
 that SQL against a disposable Postgres container with the real migrations
 applied.
 
@@ -97,6 +97,7 @@ soon as no success line exists inside its window.
 | `export-generate-daily` | `export.generate` success, corroborated by a recent `app_export` row | critical |
 | `gip-mds-import-daily` | `gip_mds.import` success | critical |
 | `declaration-cleanup-daily` | `system.declaration_cleanup` success | critical |
+| `user-cleanup-daily` | `system.user_cleanup` success | critical |
 | `audit-cleanup-daily` | `system.audit_cleanup` success | critical |
 | 8 reminder schedules (pg-boss) | last `completed` job of the queue | important |
 | `email-notification` queue | failures inside the window, oldest pending job | important |
@@ -113,7 +114,7 @@ schedule:
 - A failure newer than the last success is **not** an outage while a success
   stays in the window; it is stored in the message so the screen can show it on
   its own line.
-- `next_expected_at` comes from the cron definition: the four regulatory jobs
+- `next_expected_at` comes from the cron definition: the five regulatory jobs
   are declared in `probes/jobs/definitions.ts` (same `schedule:` as
   `.kontinuous/templates/*-cron.yaml`), the reminder schedules are read from
   `pgboss.schedule` so pg-boss stays the single source of their cron. Their
@@ -145,22 +146,22 @@ worker logs that absence at boot. The supervision runbook records both gaps.
 
 SUIT is called over mTLS for two things (CSE presence, GIP-MDS file) and exposes
 the CSE file route we serve. Three failures were silent: an expired
-certificate, a WAF refusal, an unavailable partner. Four probes cover them; all
-call `createSuitClient` from the shared `suit-transport` package, which owns the
-mTLS agent and the origin guard.
+certificate, a WAF refusal, an unavailable partner. Three probes cover them; the
+two mTLS probes call `createSuitClient` from the shared `suit-transport`
+package, which owns the mTLS agent and the origin guard.
 
 | Probe | What it proves | Status mapping |
 |---|---|---|
 | `suit-cse` | `GET /suit/api/externe/portail/CSE/<reference SIREN>` answers | any status proves the handshake; `401`/`403` → `misconfigured`, `5xx` → `unavailable`, transport error → `unavailable` |
 | `suit-gip-mds` | `GET /suit/api/externe/egapro/gipmds/latest/metadata` answers | same; **no `Accept` header** — the SUIT WAF answers an HTML 403 as soon as one is present on this route |
-| `suit-cse-files` | the file route SUIT consumes, through APISIX | `401`/`403` → `misconfigured`, `5xx` → `unavailable`, a 200 that is not JSON → `degraded` |
 | `suit-certificate` | `notAfter` of the client certificate | unreadable bundle → `misconfigured`, expired or inside 7 days → `unavailable`, inside `HEALTHCHECK_CERT_WARN_DAYS` → `degraded` |
 
 A probe **never writes** to SUIT: a test CSE opinion would pollute a real
-company's data. The file probe therefore checks the read side only — gateway
-key, WAF, app route, readable JSON — not a real deposit. Missing client
-certificate is `misconfigured` on the two mTLS probes: SUIT is fine, our
-configuration is not.
+company's data. The file route is not probed at all: `GET /api/v1/files` goes
+through `withAuditedRoute`, so a 5-minute read probe would write 288 fake SUIT
+access lines a day into `audit.action_log`; `suit-gateway` already exercises
+the same chain. Missing client certificate is `misconfigured` on the two mTLS
+probes: SUIT is fine, our configuration is not.
 
 The reference SIREN comes from `HEALTHCHECK_SUIT_REFERENCE_SIREN` (public and
 stable, never a client company), like the WEEZ one.
@@ -177,8 +178,16 @@ database or observability tool.
 - **Anti-flapping.** A `critical` or `important` probe alerts on the run that
   reaches `HEALTHCHECK_ALERT_AFTER_FAILURES` consecutive failures (default 3 —
   under five minutes at the 60 s cadence). The recovery is sent once, and only
-  if the alert had been sent: the persisted `consecutive_failures` carries that
-  memory across a restart. Two failures followed by a success stay silent.
+  if the alert had been sent: `consecutive_failures` is loaded from the database
+  at boot, then kept in memory, so a restart neither re-alerts nor forgets. Two
+  failures followed by a success stay silent.
+- **A worsening outage re-alerts.** `degraded` → `unavailable` sends a second
+  alert: a certificate warning at J-30 followed by its expiry at J-0 are two
+  distinct events.
+- **No alerting dependency on PostgreSQL.** State and counter live in memory and
+  the notification is sent **before** the write. Persisting first made a database
+  outage the one failure that silenced every alert for every probe; the write is
+  now best-effort and its failure is logged, never a lost alert.
 - **`misconfigured` alerts immediately**: the worker is the one misconfigured,
   and waiting three cycles would not make it disappear.
 - **`low` never alerts**: it stays visible on the screen only.

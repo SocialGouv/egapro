@@ -173,4 +173,53 @@ describe("decideNotification", () => {
 
 		expect(alert).toMatchObject({ kind: "alert", status: "degraded" });
 	});
+
+	it("re-alerts when an ongoing outage gets worse", () => {
+		// A certificate warns at J-30 (`degraded`), then expires
+		// (`unavailable`): the second, more serious event must not be silent.
+		const escalation = decideNotification(
+			input({
+				status: "unavailable",
+				consecutiveFailures: 4,
+				previous: { status: "degraded", consecutiveFailures: 3 },
+				statusSince: OUTAGE_START,
+			}),
+		);
+
+		expect(escalation).toMatchObject({
+			kind: "alert",
+			status: "unavailable",
+			consecutiveFailures: 4,
+			statusSince: OUTAGE_START,
+		});
+	});
+
+	it("stays silent when the outage improves without recovering", () => {
+		expect(
+			decideNotification(
+				input({
+					status: "degraded",
+					consecutiveFailures: 4,
+					previous: { status: "unavailable", consecutiveFailures: 3 },
+					statusSince: OUTAGE_START,
+				}),
+			),
+		).toBeNull();
+	});
+
+	it("does not treat the first failures as a worsening", () => {
+		// operational → degraded at the threshold is the first alert, not a
+		// second one; and below the threshold nothing escalates.
+		expect(decideNotification(failing("degraded", 2))).toBeNull();
+		expect(
+			decideNotification(
+				input({
+					status: "unavailable",
+					consecutiveFailures: 2,
+					previous: { status: "degraded", consecutiveFailures: 1 },
+					statusSince: OUTAGE_START,
+				}),
+			),
+		).toBeNull();
+	});
 });

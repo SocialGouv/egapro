@@ -1,6 +1,6 @@
+import { describeError } from "./probes/errors.js";
 import { startTimer } from "./probes/timing.js";
 import type { Probe, ProbeResult } from "./probes/types.js";
-import { sanitizeMessage } from "./sanitize.js";
 
 export type ProbeSchedulerOptions = {
 	probes: readonly Probe[];
@@ -11,6 +11,8 @@ export type ProbeSchedulerOptions = {
 	): Promise<void> | void;
 	onError?(probe: Probe, error: unknown): void;
 	now?: () => Date;
+	/** Credentials scrubbed from a probe failure's message before it is stored. */
+	secrets?: readonly string[];
 };
 
 export type ProbeScheduler = {
@@ -23,6 +25,7 @@ export function createScheduler({
 	onResult,
 	onError,
 	now = () => new Date(),
+	secrets = [],
 }: ProbeSchedulerOptions): ProbeScheduler {
 	const controller = new AbortController();
 	let loops: Promise<void>[] = [];
@@ -43,7 +46,7 @@ export function createScheduler({
 			result = {
 				status: "unavailable",
 				latencyMs: elapsed(),
-				message: sanitizeMessage(error),
+				message: describeError(error, secrets),
 			};
 		}
 

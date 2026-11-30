@@ -140,29 +140,6 @@ Ne **pas** ajouter d'en-tête `Accept` sur la route GIP-MDS : le WAF de SUIT ré
 
 ---
 
-## SUIT — fichiers avis CSE (route exposée)
-
-**Symptôme.** `Indisponible — SUIT (fichiers avis CSE)`, message `l'API fichiers répond 503` ; `Mal configuré`, message `clé du consumer de supervision refusée` ; `Dégradé`, message `réponse non JSON`.
-
-**Ce que ça veut dire.** La route `/api/v1/files` que SUIT appelle pour récupérer les avis CSE ne répond plus correctement. La sonde passe par APISIX avec la clé du consumer de supervision : elle prouve la chaîne complète (clé, WAF, routeur, application, JSON), pas seulement l'application. Un 404 n'est pas une panne : c'est une réponse métier valide.
-
-**Diagnostic.** Rejouer la sonde à la main :
-
-```bash
-curl -sS -H "Authorization: Bearer <clé du consumer>" \
-  "$HEALTHCHECK_APISIX_SUIT_URL/api/v1/files?siren=$HEALTHCHECK_SUIT_REFERENCE_SIREN&year=$(date +%Y)" -i | head
-```
-
-Un 200 non JSON est presque toujours une page d'erreur d'un proxy en amont. Vérifier les logs APISIX et le journal d'audit de la route (`EXPORT_API_FILES`), qui enregistre chaque appel authentifié.
-
-**Action.** Clé refusée : resceller `HEALTHCHECK_APISIX_SUIT_API_KEY` à l'identique pour APISIX et pour le worker, redémarrer les deux. 5xx : traiter l'application (entrée PostgreSQL, S3, audit) puis APISIX. Réponse non JSON : chercher le proxy qui répond à la place de l'application.
-
-**Ce que cette sonde ne voit pas.** Elle ne dépose **rien** : un rejet métier de SUIT à l'upload, ou un avis CSE illisible une fois déposé, ne se verrait pas ici. C'est délibéré — une sonde qui déposerait polluerait les données d'une entreprise réelle. Voir [supervision.md](./supervision.md) §7.
-
-**Escalade.** Équipe de plateforme (APISIX) ; SUIT si le partenaire signale des réponses en erreur alors que la sonde est verte.
-
----
-
 ## Certificat TLS public
 
 **Symptôme.** `Dégradé — Application via l'ingress public`, message `certificat TLS expire le <date>` ; puis `Indisponible`, `certificat TLS expiré le <date>`.
@@ -311,9 +288,23 @@ Un 200 non JSON est presque toujours une page d'erreur d'un proxy en amont. Vér
 
 **Diagnostic.** Logs du Job `gip-mds-import-daily` ; disponibilité du fichier chez SUIT ; validité de `EGAPRO_GIP_MDS_API_TOKEN` et du certificat client SUIT (voir l'entrée mTLS).
 
-**Action.** Corriger le jeton ou le fichier source, relancer le Job, vérifier la ligne `gip_mds.import`.
+**Action.** Corriger le jeton ou le fichier source, relancer le Job, vérifier la ligne `gip_mds.import`. Un import déclenché à la main depuis le back-office écrit une action distincte, `gip_mds.manual_import` : il ne rend donc pas verte la sonde du CronJob.
 
 **Escalade.** SUIT si le fichier n'est pas publié ; DGT si l'import est retardé au-delà de la journée.
+
+---
+
+## Purge des comptes utilisateurs
+
+**Symptôme.** `En retard — Purge des comptes utilisateurs`.
+
+**Ce que ça veut dire.** L'anonymisation de 02:00 UTC des comptes inactifs au-delà de la durée annoncée n'a pas tourné : des comptes sont conservés plus longtemps que promis.
+
+**Diagnostic.** Logs du Job `user-cleanup-daily` ; accès à la base ; vérifier la durée de rétention annoncée si le volume surprend.
+
+**Action.** Relancer le Job après correction ; l'anonymisation est idempotente et écrit un nouvel auto-audit `system.user_cleanup`.
+
+**Escalade.** Équipe applicative et DPO : une purge manquée est un écart de conservation à documenter.
 
 ---
 

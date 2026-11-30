@@ -1,11 +1,17 @@
 import postgres from "postgres";
 
 import { type HealthcheckConfig, resolveConfig } from "./config.js";
+import { touchHeartbeat } from "./heartbeat.js";
 import { createMattermostNotifier } from "./notify/mattermost.js";
 import { createNotificationQueue } from "./notify/delivery.js";
-import { decideNotification } from "./notify/policy.js";
-import { persistProbeResult } from "./persistence.js";
+import {
+	loadProbeStates,
+	type PreviousProbeState,
+	persistProbeResult,
+	pruneProbeStates,
+} from "./persistence.js";
 import { buildProbes } from "./probes/index.js";
+import { createResultHandler } from "./resultHandler.js";
 import { sanitizeMessage } from "./sanitize.js";
 import { createScheduler, type ProbeScheduler } from "./scheduler.js";
 import { toHealthCheckLine, writeHealthCheckLine } from "./stdout.js";
@@ -35,41 +41,42 @@ export async function main(): Promise<void> {
 	const notifier = createNotifier(config);
 	const notifications = notifier ? createNotificationQueue(notifier) : null;
 	const probes = buildProbes(config, sql, queueSql);
+
+	const states = new Map<string, PreviousProbeState>();
+	await pruneUnknownProbes(
+		sql,
+		probes.map((probe) => probe.key),
+	);
+	await seedStates(sql, states);
+
+	const handleResult = createResultHandler({
+		states,
+		notifications,
+		persist: async (probe, result, checkedAt) => {
+			await persistProbeResult(sql, { probe, result, checkedAt });
+		},
+		onPersistError(probe, error) {
+			console.error(
+				`[healthcheck] ${probe.key} result not persisted: ${sanitizeMessage(error, config.secrets)}`,
+			);
+		},
+		alertAfterFailures: config.alerts.alertAfterFailures,
+	});
+
 	const scheduler = createScheduler({
 		probes,
+		secrets: config.secrets,
 		async onResult(probe, result, checkedAt) {
 			writeHealthCheckLine(
 				toHealthCheckLine({ probeKey: probe.key, result, checkedAt }),
 			);
-			const { plan, previous } = await persistProbeResult(sql, {
-				probe,
-				result,
-				checkedAt,
-			});
-			if (!notifications) return;
-
-			const notification = decideNotification({
-				probe,
-				status: plan.status,
-				consecutiveFailures: plan.consecutiveFailures,
-				latencyMs: result.latencyMs,
-				message: result.message,
-				nextExpectedAt: result.nextExpectedAt,
-				checkedAt,
-				// The outage start, not the last check: a recovery reports how
-				// long it was down, and the threshold alert reports the same.
-				statusSince:
-					previous && previous.status !== "operational"
-						? previous.changedAt
-						: checkedAt,
-				previous,
-				alertAfterFailures: config.alerts.alertAfterFailures,
-			});
-			if (notification) await notifications.enqueue(notification);
+			touchHeartbeat();
+			await handleResult(probe, result, checkedAt);
 		},
 		onError(probe, error) {
+			touchHeartbeat();
 			console.error(
-				`[healthcheck] ${probe.key} result not persisted: ${sanitizeMessage(error, config.secrets)}`,
+				`[healthcheck] ${probe.key} result not handled: ${sanitizeMessage(error, config.secrets)}`,
 			);
 		},
 	});
@@ -79,6 +86,32 @@ export async function main(): Promise<void> {
 	);
 	scheduler.start();
 	installShutdownHooks(scheduler, [sql, queueSql]);
+}
+
+async function pruneUnknownProbes(
+	sql: postgres.Sql,
+	keys: readonly string[],
+): Promise<void> {
+	try {
+		await pruneProbeStates(sql, keys);
+	} catch (error) {
+		console.error(
+			`[healthcheck] could not prune removed probes: ${sanitizeMessage(error)}`,
+		);
+	}
+}
+
+async function seedStates(
+	sql: postgres.Sql,
+	states: Map<string, PreviousProbeState>,
+): Promise<void> {
+	try {
+		await loadProbeStates(sql, states);
+	} catch (error) {
+		console.error(
+			`[healthcheck] could not load the previous probe states: ${sanitizeMessage(error)}`,
+		);
+	}
 }
 
 function createSqlClient(databaseUrl: string): postgres.Sql {

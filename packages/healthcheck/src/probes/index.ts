@@ -14,7 +14,6 @@ import { createSmtpProbe, createSmtpTransporter } from "./smtp.js";
 import {
 	createSuitCertificateProbe,
 	createSuitCseProbe,
-	createSuitFilesProbe,
 	createSuitGipMdsProbe,
 } from "./suit.js";
 import { createSuitGatewayProbe } from "./suitGateway.js";
@@ -138,14 +137,10 @@ export function buildProbes(
 			secrets: config.secrets,
 			intervalSeconds: config.exposedIntervalSeconds,
 		}),
-		// Read-only check of the file route SUIT consumes; a probe never
-		// deposits a CSE opinion.
-		createSuitFilesProbe({
-			gateway: config.suitGateway,
-			referenceSiren: config.suit.referenceSiren,
-			secrets: config.secrets,
-			intervalSeconds: config.exposedIntervalSeconds,
-		}),
+		// The SUIT file route is deliberately not probed: `GET /api/v1/files`
+		// goes through `withAuditedRoute`, so a 300 s read probe would write 288
+		// fake SUIT access lines a day into `audit.action_log`. The gateway probe
+		// below already exercises the same chain (APISIX, WAF, key, upstream).
 		createSuitGatewayProbe({
 			connection: config.suitGateway,
 			secrets: config.secrets,

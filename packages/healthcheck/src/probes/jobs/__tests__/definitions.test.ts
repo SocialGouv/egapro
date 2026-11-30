@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { AUDIT_JOB_DEFINITIONS } from "../definitions.js";
 
 /**
- * The four job crons are declared twice by necessity: the deployment manifests
+ * The five job crons are declared twice by necessity: the deployment manifests
  * own them, and this worker repeats them because the freshness rule must not be
  * re-derived by the screen (and a Kubernetes API client is refused). These
  * tests are what keeps the copy honest — a manifest edit that skips
@@ -16,6 +16,7 @@ const MANIFEST_OF: Record<string, string> = {
 	"job-gip-mds-import": ".kontinuous/templates/gip-mds-import-cron.yaml",
 	"job-declaration-cleanup":
 		".kontinuous/templates/declaration-cleanup-cron.yaml",
+	"job-user-cleanup": ".kontinuous/templates/user-cleanup-cron.yaml",
 	"job-audit-cleanup": ".kontinuous/templates/audit-cleanup-cron.yaml",
 };
 
@@ -57,6 +58,7 @@ describe("audit job definitions", () => {
 	// writing its trace would leave a critical probe red for good.
 	const EMITTER_OF: Record<string, string> = {
 		"system.declaration_cleanup": "packages/app/scripts/declaration-cleanup.ts",
+		"system.user_cleanup": "packages/app/scripts/user-cleanup.ts",
 		"system.audit_cleanup": "packages/app/scripts/audit-cleanup.ts",
 	};
 

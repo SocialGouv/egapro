@@ -67,7 +67,6 @@ Aucune de ces sondes n'écrit chez SUIT : un avis CSE de test polluerait les don
 | `ingress` | `/` de l'URL publique, puis le certificat TLS présenté | critique | 5 min | 10 s (5 s pour le certificat) | 5xx → `unavailable`, 4xx → `degraded`, certificat expiré → `unavailable`, certificat à moins de 30 j → `degraded` |
 | `public-api` | `/api/public/openapi.json` via l'ingress | important | 5 min | 10 s | 5xx → `unavailable`, 4xx → `misconfigured`, réponse non JSON → `degraded` |
 | `suit-gateway` | `/api/v1/healthz` de la passerelle APISIX, avec la clé du consumer de supervision | important | 5 min | 10 s | 5xx → `unavailable`, 4xx (clé refusée) → `misconfigured` |
-| `suit-cse-files` | `/api/v1/files?siren={SIREN de référence}` via la passerelle, avec la clé du consumer | important | 5 min | 10 s | 401/403 → `misconfigured`, 5xx → `unavailable`, 200 non JSON → `degraded` ; tout autre statut prouve la chaîne |
 
 La cadence de ces trois sondes est plus lente que celle des sondes internes : la sonde publique consomme le quota de l'API publique, compté par appelant, et les partenaires n'ont pas à recevoir un appel par minute.
 
@@ -80,6 +79,7 @@ Un traitement qui ne démarre pas — image non tirée, script absent, planifica
 | `job-export-generate` | succès `export.generate`, corroboré par une ligne `app_export` récente | `0 2 * * *` | critique |
 | `job-gip-mds-import` | succès `gip_mds.import` | `0 3 * * *` | critique |
 | `job-declaration-cleanup` | succès `system.declaration_cleanup` | `0 3 * * *` | critique |
+| `job-user-cleanup` | succès `system.user_cleanup` | `0 2 * * *` | critique |
 | `job-audit-cleanup` | succès `system.audit_cleanup` | `0 4 * * *` | critique |
 | `job-reminder-*` (huit relances) | dernier job `completed` de la file pg-boss correspondante | lue dans `pgboss.schedule` | important |
 | `job-email-notification-queue` | jobs en échec dans la fenêtre et âge du plus ancien job en attente | continu | important |
@@ -89,6 +89,8 @@ Les huit relances sont les files `reminder-deadline-daily-tick`, `reminder-cycle
 **Règle de fraîcheur** — la fenêtre d'un traitement est `HEALTHCHECK_JOB_STALE_HOURS` (défaut 26 h = 24 h + 2 h de marge de planification) **ou la période du cron quand elle est plus longue**. Un traitement mensuel ou annuel n'est donc pas rouge le reste de l'année. Aucun succès dans la fenêtre → `unavailable` (« en retard »), y compris pour un traitement qui n'a jamais réussi : l'absence de trace est le signal, pas une exception.
 
 Un échec plus récent que le dernier succès n'est **pas** une panne tant qu'un succès reste dans la fenêtre : il est conservé dans le message pour que l'écran l'affiche sur sa propre ligne.
+
+L'import relancé à la main depuis le back-office écrit `gip_mds.manual_import`, pas `gip_mds.import` : un import manuel ne peut donc pas faire passer un CronJob mort pour frais.
 
 ### 2.5 « Non configuré » n'est pas une panne
 
@@ -107,7 +109,9 @@ Une **transition** ouvre un incident (`from_status` → `to_status`) ; un retour
 
 Les quatre états sont la matière des alertes Mattermost ; `unknown` n'existe pas côté worker, il est **calculé à la lecture** (voir [§4](#4-deux-horloges--relève-et-fraîcheur)).
 
-**Quand une alerte part** : sur transition seulement, jamais sur un état stable. Une sonde `critical` ou `important` alerte au run qui atteint `HEALTHCHECK_ALERT_AFTER_FAILURES` échecs consécutifs, une seule fois par panne ; `misconfigured` alerte immédiatement ; `low` n'alerte jamais. Le retour n'est envoyé que si l'alerte était partie — la mémoire vient du compteur persisté, donc un redémarrage du worker ne ré-alerte pas. Les règles d'émission et leur justification sont détaillées dans [`packages/healthcheck/README.md`](../packages/healthcheck/README.md#mattermost-alerts) ; le runbook explique comment lire le message.
+**Quand une alerte part** : sur transition seulement, jamais sur un état stable. Une sonde `critical` ou `important` alerte au run qui atteint `HEALTHCHECK_ALERT_AFTER_FAILURES` échecs consécutifs, une seule fois par panne, puis **à nouveau si la panne s'aggrave** (`degraded` → `unavailable`) : un certificat qui prévient à J-30 puis expire à J-0 ne reste pas silencieux au second événement. `misconfigured` alerte immédiatement ; `low` n'alerte jamais. Le retour n'est envoyé que si l'alerte était partie — la mémoire vient du compteur persisté au démarrage puis tenu **en mémoire**, donc un redémarrage du worker ne ré-alerte pas.
+
+**Une alerte ne dépend pas de la base** : l'état et le compteur sont tenus en mémoire et la notification part **avant** l'écriture. Une panne PostgreSQL fait échouer chaque écriture ; elle ne doit pas être la panne qui rend toutes les alertes muettes. Les règles d'émission et leur justification sont détaillées dans [`packages/healthcheck/README.md`](../packages/healthcheck/README.md#mattermost-alerts) ; le runbook explique comment lire le message.
 
 ## 4. Deux horloges : relève et fraîcheur
 
@@ -164,6 +168,12 @@ Les variables sont référencées **par nom** ; aucune valeur déployée, aucun 
 
 Ces deux variables arrivent par la ConfigMap `monitoring`, montée en `optional: true` : un environnement sans elle reste déployable.
 
+### 5.4 Cycle de vie du pod
+
+Le sondeur n'a pas de serveur HTTP : la liveness Kubernetes ne peut pas appeler de route. Après chaque relève, quelle qu'en soit l'issue, le worker touche `/tmp/healthcheck-heartbeat` ; la liveness vérifie que ce fichier a moins de 5 minutes. Une boucle figée ou un ordonnanceur arrêté est donc redémarré, tandis qu'une panne de base continue de produire des résultats `unavailable` et garde le heartbeat frais.
+
+Au démarrage, le worker supprime aussi les lignes `app_health_probe` des sondes qu'il ne fait plus tourner (et leurs incidents, par cascade) : une sonde retirée du code ne reste pas affichée « Inconnu » indéfiniment.
+
 ## 6. Désactiver les sondes partenaires
 
 Sur les review apps, N espaces de noms ne doivent pas multiplier les appels à ProConnect, WEEZ et à la passerelle. `HEALTHCHECK_PARTNER_PROBES_ENABLED: "false"` dans la ConfigMap `healthcheck` de l'environnement retire les huit sondes partenaires et exposées ; les sondes internes, la lecture du certificat client SUIT et les traitements continuent. Le worker journalise alors `HEALTHCHECK_PARTNER_PROBES_ENABLED is false — partner and exposed probes not scheduled`.
@@ -183,8 +193,8 @@ Le bandeau de la home lit directement le service (`readServiceStatusBanner`), sa
 Chacune est un choix, pas un oubli. Une limite non écrite se lit comme une couverture qu'on croit acquise.
 
 - **La V1 (`master`) n'est pas supervisée.** Le sondeur ne connaît que la V2 et ses dépendances.
-- **Aucun statut de Job Kubernetes n'est lu** : le worker n'a pas de client d'API ni de RBAC, et n'en veut pas. `data-gouv-refresh-daily`, qui n'écrit aucune trace applicative, et les backfills lancés après un déploiement ne sont donc pas couverts. Les quatre CronJobs qui écrivent une ligne d'audit le sont.
-- **La sonde « avis CSE » ne dépose rien chez SUIT** : `suit-cse-files` vérifie la passerelle, le WAF, la route et une réponse JSON lisible, jamais un dépôt réel. Un rejet métier de SUIT à l'upload ne se verrait pas ici — et une sonde qui déposerait polluerait les données d'une entreprise.
+- **Aucun statut de Job Kubernetes n'est lu** : le worker n'a pas de client d'API ni de RBAC, et n'en veut pas. `data-gouv-refresh-daily`, qui n'écrit aucune trace applicative, et les backfills lancés après un déploiement ne sont donc pas couverts. Les cinq CronJobs qui écrivent une ligne d'audit le sont.
+- **La route fichiers de SUIT n'est pas sondée** : `GET /api/v1/files` passe par `withAuditedRoute`, donc une sonde à 5 min écrirait 288 fausses lignes `export_api.files` par jour dans `audit.action_log` — la trace d'accès SUIT. La sonde `suit-gateway` couvre la même chaîne (APISIX, WAF, clé, amont). Un rejet métier de SUIT à l'upload ne se verrait donc pas ici : une sonde qui déposerait polluerait les données d'une entreprise.
 - **Le rejeu des accusés (#4546) n'est suivi que si sa table existe** : pas de trace, pas de sonde.
 - **Les alertes n'ont pas de fenêtre de silence** : elles partent 24 h/24. Le traitement aux heures ouvrées est une consigne de runbook, pas un réglage du worker.
 - **Hors dépôt** : la création du canal Mattermost, du webhook, et les tableaux de bord Grafana. Le dépôt ne fournit que le contrat (variable, format de ligne) ; voir [§9](#9-ce-qui-reste-à-faire-hors-dépôt).
