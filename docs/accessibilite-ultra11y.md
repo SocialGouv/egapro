@@ -53,7 +53,7 @@ Trois surfaces, et seulement trois :
   revue** : « Re-run jobs » sur l'exécution du workflow (un nouveau push la relance aussi et
   annule le passage en cours).
 
-  Les scripts (`scripts/a11y/`) sont testés sans réseau ni moteur par `node --test scripts/a11y/`
+  Les scripts (`scripts/a11y/`) sont testés sans réseau ni moteur par `node --test scripts/a11y/*.test.mjs`
   (job CI « Accessibilité · Scripts de revue test », étape `a11y-review` de `pnpm verify`). En
   local, à la racine, `--dry-run` imprime les appels d'API au lieu de les envoyer :
 
@@ -446,7 +446,7 @@ Deux versions, deux surfaces, et elles ne bougent pas ensemble :
 
 | Version | Où | Ce qu'elle porte |
 |---|---|---|
-| devDependency `ultra11y` (**9.7.0**) | `packages/app/package.json` | pre-commit, `pnpm verify`, la revue RGAA des PR (`a11y-review.yaml`, ≥ 9.7.0), le plugin Playwright de `src/e2e/a11y/`, les skills, le hook et le plugin des agents |
+| devDependency `ultra11y` (**9.7.1**) | `packages/app/package.json` | pre-commit, `pnpm verify`, la revue RGAA des PR (`a11y-review.yaml`, ≥ 9.7.0), le plugin Playwright de `src/e2e/a11y/`, les skills, le hook et le plugin des agents |
 | moteur du bot `rgaa-audit` | iterion.cloud | l'audit Acci ; iterion le monte avec ses releases |
 
 ```bash

@@ -1,4 +1,4 @@
-// Tests of the pull request RGAA review helpers. Run: node --test scripts/a11y/
+// Tests of the pull request RGAA review helpers. Run: node --test scripts/a11y/*.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

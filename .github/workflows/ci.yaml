@@ -366,7 +366,7 @@ jobs:
         with:
           node-version-file: ".nvmrc"
       - name: Run the review scripts tests
-        run: node --test scripts/a11y/
+        run: node --test scripts/a11y/*.test.mjs
 
   release-scripts-test:
     name: Release · Scripts test
