@@ -474,8 +474,15 @@
 		{
 			"idx": 67,
 			"version": "7",
-			"when": 1796030388359,
-			"tag": "0067_peaceful_bucky",
+			"when": 1796026165958,
+			"tag": "0067_demarche-reopened-event",
+			"breakpoints": true
+		},
+		{
+			"idx": 68,
+			"version": "7",
+			"when": 1796033570029,
+			"tag": "0068_glossy_proemial_gods",
 			"breakpoints": true
 		}
 	]

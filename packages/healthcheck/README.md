@@ -79,7 +79,7 @@ Ten probes a minute would write ~14 000 rows a day if every tick were kept, so
 the current state is an `INSERT … ON CONFLICT (key) DO UPDATE` and only
 transitions are appended.
 
-The tables belong to `packages/app` (Drizzle migration `drizzle/0067_*`).
+The tables belong to `packages/app` (Drizzle migration `drizzle/0068_*`).
 This workspace never imports the Next.js app: it speaks raw SQL through
 `postgres`, and `src/__tests__/persistence.integration.test.ts` runs
 that SQL against a disposable Postgres container with the real migrations
