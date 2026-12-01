@@ -502,7 +502,7 @@ describe("Step2Upload", () => {
 
 		await user.click(submit);
 
-		expect(screen.getByText("Un avis CSE est manquant")).toBeInTheDocument();
+		expect(screen.getAllByText("Un avis CSE est manquant")).toHaveLength(4);
 		expect(
 			screen.getByText(
 				"Ajoutez l'avis d'exactitude des données et des méthodes de calcul de la première déclaration, ou indiquez s'il est déjà inclus dans l'un des fichiers déposés.",
@@ -534,7 +534,7 @@ describe("Step2Upload", () => {
 		).not.toBeInTheDocument();
 	});
 
-	it("moves focus to the alert announcing the blocking errors after a failed submit", async () => {
+	it("moves focus to the alerts announcing the blocking errors after a failed submit", async () => {
 		const user = userEvent.setup();
 		renderStep({
 			columns: DUAL_COLUMNS,
@@ -543,10 +543,12 @@ describe("Step2Upload", () => {
 
 		await user.click(screen.getByRole("button", { name: "Transmettre" }));
 
-		expect(alertAnnouncing("Un avis CSE est manquant")).toHaveFocus();
+		expect(document.activeElement).toContainElement(
+			alertAnnouncing("Un avis CSE est manquant") ?? null,
+		);
 	});
 
-	it("does not re-announce the alert when a checkbox is toggled after a failed submit, and drops the covered entry", async () => {
+	it("does not re-announce the alerts when a checkbox is toggled after a failed submit, and drops the covered one", async () => {
 		const user = userEvent.setup();
 		renderStep({
 			columns: DUAL_COLUMNS,
@@ -554,10 +556,10 @@ describe("Step2Upload", () => {
 		});
 
 		await user.click(screen.getByRole("button", { name: "Transmettre" }));
-		const alert = alertAnnouncing("Un avis CSE est manquant");
 		const accuracyMessage =
 			"Ajoutez l'avis d'exactitude des données et des méthodes de calcul de la première déclaration";
-		expect(alert?.textContent).toContain(accuracyMessage);
+		expect(alertAnnouncing(accuracyMessage)).toBeInTheDocument();
+		const secondDeclarationAlert = alertAnnouncing("seconde déclaration");
 
 		await user.click(
 			screen.getByRole("checkbox", {
@@ -565,14 +567,15 @@ describe("Step2Upload", () => {
 			}),
 		);
 
-		const alertAfter = alertAnnouncing("Un avis CSE est manquant");
-		expect(alertAfter).toBe(alert);
-		expect(alertAfter?.textContent).not.toContain(accuracyMessage);
-		expect(alertAfter?.textContent).toContain("seconde déclaration");
-		expect(alertAfter).not.toHaveFocus();
+		expect(alertAnnouncing(accuracyMessage)).toBeUndefined();
+		expect(screen.getAllByText("Un avis CSE est manquant")).toHaveLength(3);
+		expect(alertAnnouncing("seconde déclaration")).toBe(secondDeclarationAlert);
+		expect(document.activeElement).not.toContainElement(
+			secondDeclarationAlert ?? null,
+		);
 	});
 
-	it("announces the alert again on a second failed submit with the same errors", async () => {
+	it("announces the alerts again on a second failed submit with the same errors", async () => {
 		const user = userEvent.setup();
 		renderStep({
 			columns: DUAL_COLUMNS,
@@ -587,7 +590,41 @@ describe("Step2Upload", () => {
 		const secondAlert = alertAnnouncing("Un avis CSE est manquant");
 		expect(secondAlert).toBeInTheDocument();
 		expect(secondAlert).not.toBe(firstAlert);
-		expect(secondAlert).toHaveFocus();
+		expect(document.activeElement).toContainElement(secondAlert ?? null);
+	});
+
+	it("hides a dismissed alert until the next attempt, which shows it again while the cause persists (S16)", async () => {
+		const user = userEvent.setup();
+		renderStep({ columns: SINGLE_COLUMN, existingFiles: [] });
+		const submit = screen.getByRole("button", { name: "Transmettre" });
+
+		await user.click(submit);
+		expect(alertAnnouncing("Aucun avis déposé")).toBeInTheDocument();
+
+		await user.click(
+			screen.getByRole("button", { name: "Masquer le message" }),
+		);
+		expect(screen.queryByText("Aucun avis déposé")).not.toBeInTheDocument();
+
+		await user.click(submit);
+		expect(alertAnnouncing("Aucun avis déposé")).toBeInTheDocument();
+		expect(finalizeMutateAsyncMock).not.toHaveBeenCalled();
+	});
+
+	it("returns focus to the submit button when an alert is dismissed with the keyboard", async () => {
+		const user = userEvent.setup();
+		renderStep({ columns: SINGLE_COLUMN, existingFiles: [] });
+		const submit = screen.getByRole("button", { name: "Transmettre" });
+
+		await user.click(submit);
+		const closeButton = screen.getByRole("button", {
+			name: "Masquer le message",
+		});
+		closeButton.focus();
+		await user.keyboard("{Enter}");
+
+		expect(screen.queryByText("Aucun avis déposé")).not.toBeInTheDocument();
+		expect(submit).toHaveFocus();
 	});
 
 	it("blocks finalize and names a file row left without any checked checkbox", async () => {
@@ -761,7 +798,7 @@ describe("Step2Upload", () => {
 		// never persisted — so submit blocks on the missing content type.
 		await user.click(screen.getByRole("button", { name: SUBMIT_LABEL }));
 
-		expect(screen.getByText("Un avis CSE est manquant")).toBeInTheDocument();
+		expect(screen.getAllByText("Un avis CSE est manquant")).toHaveLength(2);
 		expect(finalizeMutateAsyncMock).not.toHaveBeenCalled();
 	});
 
@@ -968,7 +1005,7 @@ describe("Step2Upload", () => {
 
 		await user.click(screen.getByRole("button", { name: SUBMIT_LABEL }));
 
-		expect(screen.getByText("Un avis CSE est manquant")).toBeInTheDocument();
+		expect(screen.getAllByText("Un avis CSE est manquant")).toHaveLength(2);
 		expect(finalizeMutateAsyncMock).not.toHaveBeenCalled();
 	});
 
