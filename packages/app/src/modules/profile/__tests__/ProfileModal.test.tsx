@@ -114,10 +114,10 @@ async function renderOpenModal() {
 	await openDialog();
 }
 
-const REVIEW_HEADING = "Vérifier vos modifications";
+const REVIEW_HEADING = "Confirmer la modification";
 
 function findReviewHeading() {
-	return screen.findByRole("heading", { name: REVIEW_HEADING, level: 3 });
+	return screen.findByRole("heading", { name: REVIEW_HEADING, level: 2 });
 }
 
 function queryReviewHeading() {
@@ -224,7 +224,7 @@ describe("ProfileModal — shell", () => {
 		).toHaveAttribute("aria-controls", MODAL_ID);
 		expect(
 			screen.queryByRole("button", {
-				name: "Confirmer et enregistrer",
+				name: "Confirmer",
 				...hiddenOpt,
 			}),
 		).not.toBeInTheDocument();
@@ -509,14 +509,27 @@ describe("ProfileModal — review step", () => {
 			within(table).getByRole("rowheader", { name: "Nom" }),
 		).toBeInTheDocument();
 		expect(
-			within(table).getByRole("columnheader", { name: "Nouvelle valeur" }),
-		).toBeInTheDocument();
+			within(table)
+				.getAllByRole("columnheader")
+				.map((header) => header.textContent),
+		).toEqual(["Information", "Ancien", "Nouveau"]);
+		expect(within(table).getByText("Durand").tagName).toBe("STRONG");
+		expect(getElement(MODAL_ID)).toHaveAccessibleName(REVIEW_HEADING);
+		expect(screen.queryByText(/remplaceront celles enregistrées/)).toBeNull();
+		expect(screen.queryByRole("button", { name: "Aide" })).toBeNull();
+
+		const footer = within(
+			document.querySelector("#profile-modal .fr-modal__footer") as HTMLElement,
+		);
 		expect(
-			screen.getByRole("button", { name: "Confirmer et enregistrer" }),
-		).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Annuler" })).toHaveAttribute(
+			footer.getAllByRole("button").map((button) => button.textContent),
+		).toEqual(["Confirmer", "Annuler"]);
+		expect(footer.getByRole("button", { name: "Annuler" })).toHaveAttribute(
 			"aria-controls",
 			MODAL_ID,
+		);
+		expect(footer.getByRole("button", { name: "Annuler" })).toHaveClass(
+			"fr-btn--secondary",
 		);
 	});
 
@@ -540,21 +553,6 @@ describe("ProfileModal — review step", () => {
 		});
 		expect(modal.focus).toHaveBeenCalledTimes(1);
 		expect(queryReviewHeading()).not.toBeInTheDocument();
-		expect(mockMutate).not.toHaveBeenCalled();
-	});
-
-	it("returns to the fields with the edits kept and the title focused", async () => {
-		await renderOpenModal();
-		await reviewEdits({ "profile-first-name": "Camille" });
-
-		fireEvent.click(screen.getByRole("button", { name: "Revenir aux champs" }));
-
-		expect(queryReviewHeading()).not.toBeInTheDocument();
-		expect(
-			screen.getByRole("heading", { name: "Modifier mon profil" }),
-		).toHaveFocus();
-		expect(screen.getByLabelText("Prénom")).toBeVisible();
-		expect(screen.getByLabelText("Prénom")).toHaveValue("Camille");
 		expect(mockMutate).not.toHaveBeenCalled();
 	});
 
@@ -616,9 +614,7 @@ describe("ProfileModal — confirmation", () => {
 			"profile-first-name": "Camille",
 		});
 
-		fireEvent.click(
-			screen.getByRole("button", { name: "Confirmer et enregistrer" }),
-		);
+		fireEvent.click(screen.getByRole("button", { name: "Confirmer" }));
 
 		expect(mockMutate).toHaveBeenCalledTimes(1);
 		expect(mockMutate).toHaveBeenCalledWith({
@@ -633,9 +629,7 @@ describe("ProfileModal — confirmation", () => {
 		await renderOpenModal();
 		await reviewEdits({ "profile-last-name": "Durand" });
 
-		fireEvent.click(
-			screen.getByRole("button", { name: "Confirmer et enregistrer" }),
-		);
+		fireEvent.click(screen.getByRole("button", { name: "Confirmer" }));
 
 		expect(modal.conceal).toHaveBeenCalledTimes(1);
 		expect(modal.focus).toHaveBeenCalledTimes(1);
@@ -646,14 +640,11 @@ describe("ProfileModal — confirmation", () => {
 		await renderOpenModal();
 		await reviewEdits({ "profile-last-name": "Durand" });
 
-		fireEvent.click(
-			screen.getByRole("button", { name: "Confirmer et enregistrer" }),
-		);
+		fireEvent.click(screen.getByRole("button", { name: "Confirmer" }));
 		const pendingButton = screen.getByRole("button", {
 			name: "Enregistrement en cours…",
 		});
 		fireEvent.click(pendingButton);
-		fireEvent.click(screen.getByRole("button", { name: "Revenir aux champs" }));
 
 		expect(pendingButton).toHaveAttribute("aria-disabled", "true");
 		expect(
@@ -668,9 +659,7 @@ describe("ProfileModal — confirmation", () => {
 		trpcState.saveOutcome = "pending";
 		await renderOpenModal();
 		await reviewEdits({ "profile-last-name": "Durand" });
-		fireEvent.click(
-			screen.getByRole("button", { name: "Confirmer et enregistrer" }),
-		);
+		fireEvent.click(screen.getByRole("button", { name: "Confirmer" }));
 
 		closeDialog();
 		act(() => trpcState.settlePendingSave?.());
@@ -685,9 +674,7 @@ describe("ProfileModal — confirmation", () => {
 		await renderOpenModal();
 		await reviewEdits({ "profile-last-name": "Durand" });
 
-		fireEvent.click(
-			screen.getByRole("button", { name: "Confirmer et enregistrer" }),
-		);
+		fireEvent.click(screen.getByRole("button", { name: "Confirmer" }));
 
 		expect(await screen.findByRole("alert")).toHaveTextContent(
 			"L’enregistrement de vos informations a échoué. Vos modifications sont conservées : vous pouvez réessayer.",
@@ -695,9 +682,7 @@ describe("ProfileModal — confirmation", () => {
 		expect(modal.conceal).not.toHaveBeenCalled();
 
 		trpcState.saveOutcome = "success";
-		fireEvent.click(
-			screen.getByRole("button", { name: "Confirmer et enregistrer" }),
-		);
+		fireEvent.click(screen.getByRole("button", { name: "Confirmer" }));
 
 		expect(mockMutate).toHaveBeenCalledTimes(2);
 		expect(mockMutate).toHaveBeenLastCalledWith({
@@ -708,17 +693,16 @@ describe("ProfileModal — confirmation", () => {
 		expect(modal.conceal).toHaveBeenCalledTimes(1);
 	});
 
-	it("clears the save error when going back to the fields", async () => {
+	it("clears the save error when the modal is reopened", async () => {
 		trpcState.saveOutcome = "error";
 		await renderOpenModal();
 		await reviewEdits({ "profile-last-name": "Durand" });
-		fireEvent.click(
-			screen.getByRole("button", { name: "Confirmer et enregistrer" }),
-		);
+		fireEvent.click(screen.getByRole("button", { name: "Confirmer" }));
 		await screen.findByRole("alert");
 
-		fireEvent.click(screen.getByRole("button", { name: "Revenir aux champs" }));
-		await reviewEdits({});
+		closeDialog();
+		await openDialog();
+		await reviewEdits({ "profile-last-name": "Durand" });
 
 		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 	});
