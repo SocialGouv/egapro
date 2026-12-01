@@ -7,9 +7,18 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useSession } from "next-auth/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 import { LockProvider } from "~/modules/declaration-remuneration/shared/lock/LockContext";
 import { SUBMIT_LABEL, UPLOAD_ERROR } from "~/modules/shared";
+import { makeReadablePdfFile, preloadPdfParser } from "~/test/pdfFixtures";
 import { computeContentTypeColumns } from "../contentTypeColumns";
 import { Step2Upload } from "../Step2Upload";
 import type {
@@ -159,6 +168,8 @@ function renderStep(
 }
 
 describe("Step2Upload", () => {
+	beforeAll(preloadPdfParser);
+
 	beforeEach(() => {
 		pushMock.mockReset();
 		refreshMock.mockReset();
@@ -312,7 +323,7 @@ describe("Step2Upload", () => {
 		uploadFileMock.mockReturnValue(new Promise(() => undefined));
 		renderStep();
 
-		const file = new File(["content"], "avis.pdf", { type: "application/pdf" });
+		const file = makeReadablePdfFile("avis.pdf");
 		fireEvent.change(getFileInput(), { target: { files: [file] } });
 
 		const progress = await screen.findByText(
@@ -338,7 +349,7 @@ describe("Step2Upload", () => {
 
 		renderStep();
 
-		const file = new File(["content"], "avis.pdf", { type: "application/pdf" });
+		const file = makeReadablePdfFile("avis.pdf");
 		fireEvent.change(getFileInput(), { target: { files: [file] } });
 
 		// Selection alone triggers the upload — no intermediate "Importer" step.
@@ -1194,7 +1205,7 @@ describe("Step2Upload", () => {
 
 	describe("already deposited file (#5187)", () => {
 		function makePdfOfSize(name: string, size: number) {
-			const file = new File(["content"], name, { type: "application/pdf" });
+			const file = makeReadablePdfFile(name);
 			Object.defineProperty(file, "size", { value: size });
 			return file;
 		}

@@ -1,8 +1,22 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
+import {
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
+import { makeReadablePdfFile, preloadPdfParser } from "~/test/pdfFixtures";
 import { FileUpload } from "../FileUpload";
 import { FILENAME_ERROR_MESSAGES } from "../fileNameValidation";
 import { FILE_TOO_LARGE_ERROR } from "../uploadConfig";
@@ -19,9 +33,7 @@ const baseProps = {
 };
 
 function makePdf(name = "rapport.pdf", size = 2048) {
-	const file = new File(["pdf"], name, { type: PDF_MIME });
-	Object.defineProperty(file, "size", { value: size });
-	return file;
+	return makeReadablePdfFile(name, size);
 }
 
 function getInput() {
@@ -69,6 +81,8 @@ function ControlledFileUpload({
 }
 
 describe("FileUpload — accessible name (RGAA 11.2)", () => {
+	beforeAll(preloadPdfParser);
+
 	function renderWithLabel() {
 		return render(
 			<>
@@ -264,7 +278,7 @@ describe("FileUpload", () => {
 				target: { files: [makePdf("avis.pdf")] },
 			});
 			await user.click(
-				screen.getByRole("button", { name: "Supprimer avis.pdf" }),
+				await screen.findByRole("button", { name: "Supprimer avis.pdf" }),
 			);
 
 			expect(screen.queryByRole("table")).not.toBeInTheDocument();
@@ -401,7 +415,7 @@ describe("FileUpload", () => {
 		expect(screen.getByText("NOEXTENSION – 1 Ko")).toBeInTheDocument();
 	});
 
-	it("accepts a valid file through the input", () => {
+	it("accepts a valid file through the input", async () => {
 		const onFilesChange = vi.fn();
 		render(
 			<FileUpload
@@ -416,7 +430,9 @@ describe("FileUpload", () => {
 
 		fireEvent.change(getInput(), { target: { files: [file] } });
 
-		expect(onFilesChange).toHaveBeenCalledWith([file], null);
+		await waitFor(() =>
+			expect(onFilesChange).toHaveBeenCalledWith([file], null),
+		);
 	});
 
 	it("ignores a change event with no files", () => {
@@ -515,7 +531,7 @@ describe("FileUpload", () => {
 				selectedFiles={[]}
 			/>,
 		);
-		const file = new File(["pdf"], "avis-cse", { type: PDF_MIME });
+		const file = makeReadablePdfFile("avis-cse");
 
 		fireEvent.change(getInput(), { target: { files: [file] } });
 
@@ -551,7 +567,7 @@ describe("FileUpload", () => {
 		);
 	});
 
-	it("keeps the valid files of a mixed selection and reports the rejected one", () => {
+	it("keeps the valid files of a mixed selection and reports the rejected one", async () => {
 		const onFilesChange = vi.fn();
 		render(
 			<FileUpload
@@ -570,9 +586,11 @@ describe("FileUpload", () => {
 			target: { files: [valid, tooBig] },
 		});
 
-		expect(onFilesChange).toHaveBeenCalledWith(
-			[valid],
-			expect.objectContaining({ title: "Fichier trop volumineux" }),
+		await waitFor(() =>
+			expect(onFilesChange).toHaveBeenCalledWith(
+				[valid],
+				expect.objectContaining({ title: "Fichier trop volumineux" }),
+			),
 		);
 	});
 
@@ -623,7 +641,7 @@ describe("FileUpload", () => {
 		expect(onChange).toHaveBeenCalledTimes(1);
 	});
 
-	it("accepts a file dropped on the dropzone", () => {
+	it("accepts a file dropped on the dropzone", async () => {
 		const onFilesChange = vi.fn();
 		render(
 			<FileUpload
@@ -641,7 +659,9 @@ describe("FileUpload", () => {
 		fireEvent.dragOver(dropzone, { dataTransfer: { files: [file] } });
 		fireEvent.drop(dropzone, { dataTransfer: { files: [file] } });
 
-		expect(onFilesChange).toHaveBeenCalledWith([file], null);
+		await waitFor(() =>
+			expect(onFilesChange).toHaveBeenCalledWith([file], null),
+		);
 	});
 
 	it("ignores a drop with no files", () => {
@@ -682,7 +702,7 @@ describe("FileUpload", () => {
 		expect(dropzone).toBeInTheDocument();
 	});
 
-	it("caps the selection at the remaining slots", () => {
+	it("caps the selection at the remaining slots", async () => {
 		const onFilesChange = vi.fn();
 		render(
 			<FileUpload
@@ -699,6 +719,7 @@ describe("FileUpload", () => {
 			target: { files: [makePdf("b.pdf"), makePdf("c.pdf")] },
 		});
 
+		await waitFor(() => expect(onFilesChange).toHaveBeenCalled());
 		const [files] = onFilesChange.mock.calls[0] ?? [];
 		expect(files).toHaveLength(2);
 		expect(files[1].name).toBe("b.pdf");
@@ -757,14 +778,16 @@ describe("FileUpload — fichier déjà déposé (#5187)", () => {
 		expect(onFilesChange).toHaveBeenCalledWith([], DUPLICATE);
 	});
 
-	it("adds a file present twice in the same selection only once (S7)", () => {
+	it("adds a file present twice in the same selection only once (S7)", async () => {
 		const onFilesChange = renderWithDeposited([]);
 		const first = makePdf("avis.pdf", 2048);
 		const copy = makePdf("avis.pdf", 2048);
 
 		fireEvent.change(getInput(), { target: { files: [first, copy] } });
 
-		expect(onFilesChange).toHaveBeenCalledWith([first], DUPLICATE);
+		await waitFor(() =>
+			expect(onFilesChange).toHaveBeenCalledWith([first], DUPLICATE),
+		);
 	});
 
 	it("refuses a file already in the current selection", () => {
@@ -790,7 +813,7 @@ describe("FileUpload — fichier déjà déposé (#5187)", () => {
 		expect(onFilesChange).toHaveBeenCalledWith([], DUPLICATE);
 	});
 
-	it("accepts a file with the same name but another size", () => {
+	it("accepts a file with the same name but another size", async () => {
 		const onFilesChange = renderWithDeposited([
 			{ name: "avis.pdf", size: 2048 },
 		]);
@@ -798,10 +821,12 @@ describe("FileUpload — fichier déjà déposé (#5187)", () => {
 
 		fireEvent.change(getInput(), { target: { files: [resized] } });
 
-		expect(onFilesChange).toHaveBeenCalledWith([resized], null);
+		await waitFor(() =>
+			expect(onFilesChange).toHaveBeenCalledWith([resized], null),
+		);
 	});
 
-	it("keeps the other valid files of a selection holding a duplicate", () => {
+	it("keeps the other valid files of a selection holding a duplicate", async () => {
 		const onFilesChange = renderWithDeposited([
 			{ name: "avis.pdf", size: 2048 },
 		]);
@@ -811,7 +836,9 @@ describe("FileUpload — fichier déjà déposé (#5187)", () => {
 			target: { files: [makePdf("avis.pdf", 2048), fresh] },
 		});
 
-		expect(onFilesChange).toHaveBeenCalledWith([fresh], DUPLICATE);
+		await waitFor(() =>
+			expect(onFilesChange).toHaveBeenCalledWith([fresh], DUPLICATE),
+		);
 	});
 
 	it("reports the format error before the duplicate one", () => {
@@ -836,9 +863,7 @@ describe("FileUpload filename validation", () => {
 	it("S1: accepts a valid name with accents and emoji, no error and the file is listed", async () => {
 		const onChange = vi.fn();
 		render(<ControlledFileUpload onChange={onChange} />);
-		const file = new File(["pdf-bytes"], "Mon avis CSE — été 2024 🎉.pdf", {
-			type: PDF_MIME,
-		});
+		const file = makeReadablePdfFile("Mon avis CSE — été 2024 🎉.pdf");
 
 		await userEvent.upload(getInput(), file);
 
@@ -852,7 +877,7 @@ describe("FileUpload filename validation", () => {
 	it("S2: rejects a forbidden character with the forbidden_char message and no file listed", async () => {
 		const onChange = vi.fn();
 		render(<ControlledFileUpload onChange={onChange} />);
-		const file = new File(["pdf-bytes"], "avis<cse>.pdf", { type: PDF_MIME });
+		const file = makeReadablePdfFile("avis<cse>.pdf");
 
 		await userEvent.upload(getInput(), file);
 
@@ -871,7 +896,7 @@ describe("FileUpload filename validation", () => {
 		const onChange = vi.fn();
 		render(<ControlledFileUpload onChange={onChange} />);
 		const longName = `${"a".repeat(201)}.pdf`;
-		const file = new File(["pdf-bytes"], longName, { type: PDF_MIME });
+		const file = makeReadablePdfFile(longName);
 
 		await userEvent.upload(getInput(), file);
 
@@ -906,9 +931,7 @@ describe("FileUpload filename validation", () => {
 	it("S5: rejects an invisible character with the invisible_char message", async () => {
 		const onChange = vi.fn();
 		render(<ControlledFileUpload onChange={onChange} />);
-		const file = new File(["pdf-bytes"], "avis\u202Ecse.pdf", {
-			type: PDF_MIME,
-		});
+		const file = makeReadablePdfFile("avis\u202Ecse.pdf");
 
 		await userEvent.upload(getInput(), file);
 

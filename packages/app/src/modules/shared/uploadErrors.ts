@@ -23,6 +23,21 @@ export const UPLOAD_ERROR = {
 		message:
 			"Ce fichier a déjà été ajouté. Vérifiez la liste des fichiers déposés.",
 	}),
+	corrupted: (): UploadError => ({
+		title: "Fichier corrompu",
+		message:
+			"Ce fichier semble endommagé et ne peut pas être lu. Vérifiez qu'il s'ouvre correctement sur votre ordinateur, puis réessayez.",
+	}),
+	encrypted: (): UploadError => ({
+		title: "Fichier protégé par un mot de passe",
+		message:
+			"Ce fichier est protégé et ne peut pas être importé. Supprimez la protection avant de le déposer.",
+	}),
+	noPages: (): UploadError => ({
+		title: "Fichier vide",
+		message:
+			"Ce fichier ne contient aucune page. Veuillez vérifier le document et réessayer.",
+	}),
 	empty: (message: string): UploadError => ({
 		title: "Fichier vide",
 		message,

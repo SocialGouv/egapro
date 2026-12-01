@@ -4,6 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import styles from "./FileUpload.module.scss";
 import { isKnownExtension, validateFileName } from "./fileNameValidation";
+import {
+	inspectPdf,
+	PDF_MIME_TYPE,
+	type PdfIntegrityIssue,
+} from "./pdfIntegrity";
 import { getExtensionLabel, SelectedFilesTable } from "./SelectedFilesTable";
 import { UploadAlert } from "./UploadAlert";
 import { formatFileMeta, MAX_FILE_SIZE } from "./uploadConfig";
@@ -12,6 +17,22 @@ import { UPLOAD_ERROR, type UploadError } from "./uploadErrors";
 type DepositedFile = { name: string; size: number | null };
 
 const NO_DEPOSITED_FILES: ReadonlyArray<DepositedFile> = [];
+
+const PDF_INTEGRITY_ERRORS: Record<PdfIntegrityIssue, () => UploadError> = {
+	corrupted: UPLOAD_ERROR.corrupted,
+	encrypted: UPLOAD_ERROR.encrypted,
+	empty: UPLOAD_ERROR.noPages,
+};
+
+async function inspectPdfContent(file: File): Promise<UploadError | null> {
+	try {
+		const issue = await inspectPdf(file);
+		return issue ? PDF_INTEGRITY_ERRORS[issue]() : null;
+	} catch {
+		// Only the on-demand download of the PDF parser can reject here.
+		return UPLOAD_ERROR.network();
+	}
+}
 
 // A stored file whose size is unknown (failed S3 HEAD) can only be matched by name.
 function isDuplicateFile(
@@ -78,6 +99,12 @@ export function FileUpload({
 	const [restoreFocus, setRestoreFocus] = useState(false);
 	const [isDragging, setIsDragging] = useState(false);
 	const [objectUrls, setObjectUrls] = useState<string[]>([]);
+	const isProcessingBatchRef = useRef(false);
+	const latestSelectedFilesRef = useRef(selectedFiles);
+
+	useEffect(() => {
+		latestSelectedFilesRef.current = selectedFiles;
+	}, [selectedFiles]);
 
 	useEffect(() => {
 		const urls = selectedFiles.map((file) => URL.createObjectURL(file));
@@ -114,7 +141,9 @@ export function FileUpload({
 	);
 
 	const processFiles = useCallback(
-		(newFiles: FileList | File[]) => {
+		async (newFiles: FileList | File[]) => {
+			if (isProcessingBatchRef.current) return;
+			isProcessingBatchRef.current = true;
 			const filesToAdd = Array.from(newFiles);
 			const remainingSlots = maxFileCount - selectedFiles.length;
 			const capped = filesToAdd.slice(0, remainingSlots);
@@ -125,19 +154,34 @@ export function FileUpload({
 			];
 			const accepted: File[] = [];
 			let firstError: UploadError | null = null;
-			for (const file of capped) {
-				const validationError =
-					validateFile(file) ??
-					(isDuplicateFile(file, knownFiles) ? UPLOAD_ERROR.duplicate() : null);
-				if (validationError) {
-					firstError ??= validationError;
-					continue;
+			try {
+				for (const file of capped) {
+					const metadataError =
+						validateFile(file) ??
+						(isDuplicateFile(file, knownFiles)
+							? UPLOAD_ERROR.duplicate()
+							: null);
+					// Awaiting only for PDFs keeps a batch without one synchronous.
+					const validationError =
+						metadataError ??
+						(file.type === PDF_MIME_TYPE
+							? await inspectPdfContent(file)
+							: null);
+					if (validationError) {
+						firstError ??= validationError;
+						continue;
+					}
+					accepted.push(file);
+					knownFiles.push({ name: file.name, size: file.size });
 				}
-				accepted.push(file);
-				knownFiles.push({ name: file.name, size: file.size });
+			} finally {
+				isProcessingBatchRef.current = false;
 			}
 
-			onFilesChange([...selectedFiles, ...accepted], firstError);
+			onFilesChange(
+				[...latestSelectedFilesRef.current, ...accepted],
+				firstError,
+			);
 		},
 		[onFilesChange, validateFile, selectedFiles, maxFileCount, depositedFiles],
 	);
@@ -145,7 +189,7 @@ export function FileUpload({
 	function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
 		const files = e.target.files;
 		if (!files || files.length === 0) return;
-		processFiles(files);
+		void processFiles(Array.from(files));
 		if (fileInputRef.current) {
 			fileInputRef.current.value = "";
 		}
@@ -156,7 +200,7 @@ export function FileUpload({
 		setIsDragging(false);
 		const files = e.dataTransfer.files;
 		if (!files || files.length === 0) return;
-		processFiles(files);
+		void processFiles(files);
 	}
 
 	function handleDragOver(e: React.DragEvent) {

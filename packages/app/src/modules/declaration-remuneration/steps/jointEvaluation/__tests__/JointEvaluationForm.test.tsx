@@ -7,11 +7,20 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useSession } from "next-auth/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 
 import { consumeJointEvaluationTransmissionSuccess } from "~/modules/declaration-remuneration/shared/declarationSuccessFlash";
 import { LockProvider } from "~/modules/declaration-remuneration/shared/lock/LockContext";
 import { formatLongDate } from "~/modules/domain";
+import { makeReadablePdfFile, preloadPdfParser } from "~/test/pdfFixtures";
 import { JointEvaluationForm } from "../JointEvaluationForm";
 
 const mockPush = vi.fn();
@@ -85,6 +94,8 @@ const defaultProps = {
 };
 
 describe("JointEvaluationForm", () => {
+	beforeAll(preloadPdfParser);
+
 	beforeEach(() => {
 		uploadFileMock.mockReset();
 		submitJointEvaluationShouldSucceed.current = true;
@@ -129,16 +140,15 @@ describe("JointEvaluationForm", () => {
 		expect(screen.getByRole("status")).toHaveTextContent("Enregistré");
 	});
 
-	it("lists the selected report in a « Fichier déposé » table", () => {
+	it("lists the selected report in a « Fichier déposé » table", async () => {
 		const { container } = render(<JointEvaluationForm {...defaultProps} />);
 
 		const input = container.querySelector(
 			'input[type="file"]',
 		) as HTMLInputElement;
-		const file = new File(["pdf-content"], "rapport.pdf", {
-			type: "application/pdf",
-		});
+		const file = makeReadablePdfFile("rapport.pdf");
 		fireEvent.change(input, { target: { files: [file] } });
+		await screen.findByRole("button", { name: "Supprimer rapport.pdf" });
 
 		const table = screen.getByRole("table", { name: "Fichier déposé" });
 		expect(
@@ -312,16 +322,15 @@ describe("JointEvaluationForm", () => {
 		).not.toBeInTheDocument();
 	});
 
-	it("opens modal after selecting a file and submitting", () => {
+	it("opens modal after selecting a file and submitting", async () => {
 		const { container } = render(<JointEvaluationForm {...defaultProps} />);
 
 		const input = container.querySelector(
 			'input[type="file"]',
 		) as HTMLInputElement;
-		const file = new File(["pdf-content"], "rapport.pdf", {
-			type: "application/pdf",
-		});
+		const file = makeReadablePdfFile("rapport.pdf");
 		fireEvent.change(input, { target: { files: [file] } });
+		await screen.findByRole("button", { name: "Supprimer rapport.pdf" });
 
 		fireEvent.click(screen.getByRole("button", { name: /transmettre/i }));
 
@@ -370,10 +379,9 @@ describe("JointEvaluationForm", () => {
 		const input = container.querySelector(
 			'input[type="file"]',
 		) as HTMLInputElement;
-		const file = new File(["pdf-content"], "rapport.pdf", {
-			type: "application/pdf",
-		});
+		const file = makeReadablePdfFile("rapport.pdf");
 		fireEvent.change(input, { target: { files: [file] } });
+		await screen.findByRole("button", { name: "Supprimer rapport.pdf" });
 
 		fireEvent.click(screen.getByRole("button", { name: /transmettre/i }));
 
@@ -412,10 +420,9 @@ describe("JointEvaluationForm", () => {
 		const input = container.querySelector(
 			'input[type="file"]',
 		) as HTMLInputElement;
-		const file = new File(["pdf-content"], "rapport.pdf", {
-			type: "application/pdf",
-		});
+		const file = makeReadablePdfFile("rapport.pdf");
 		fireEvent.change(input, { target: { files: [file] } });
+		await screen.findByRole("button", { name: "Supprimer rapport.pdf" });
 
 		fireEvent.click(screen.getByRole("button", { name: /transmettre/i }));
 
@@ -447,13 +454,10 @@ describe("JointEvaluationForm", () => {
 			) as HTMLInputElement;
 			fireEvent.change(input, {
 				target: {
-					files: [
-						new File(["pdf-content"], "rapport.pdf", {
-							type: "application/pdf",
-						}),
-					],
+					files: [makeReadablePdfFile("rapport.pdf")],
 				},
 			});
+			await screen.findByRole("button", { name: "Supprimer rapport.pdf" });
 			fireEvent.click(screen.getByRole("button", { name: /transmettre/i }));
 			await user.click(screen.getByRole("checkbox"));
 			await user.click(screen.getByRole("button", { name: "Valider" }));
@@ -554,7 +558,7 @@ describe("JointEvaluationForm", () => {
 			uploadedAt: new Date("2026-06-20T09:30:00"),
 		};
 
-		it("lists the deposited report with a new-tab link to the stored file", () => {
+		it("lists the deposited report with a new-tab link to the stored file", async () => {
 			render(
 				<JointEvaluationForm {...defaultProps} existingFile={existingFile} />,
 			);
@@ -575,7 +579,7 @@ describe("JointEvaluationForm", () => {
 			).toBeInTheDocument();
 		});
 
-		it("states the deposit date of the existing report", () => {
+		it("states the deposit date of the existing report", async () => {
 			render(
 				<JointEvaluationForm {...defaultProps} existingFile={existingFile} />,
 			);
@@ -587,7 +591,7 @@ describe("JointEvaluationForm", () => {
 			).toHaveClass("fr-text-mention--grey");
 		});
 
-		it("keeps the upload zone available so the report can still be replaced", () => {
+		it("keeps the upload zone available so the report can still be replaced", async () => {
 			const { container } = render(
 				<JointEvaluationForm {...defaultProps} existingFile={existingFile} />,
 			);
