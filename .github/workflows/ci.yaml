@@ -386,6 +386,61 @@ jobs:
           greenmask/greenmask:v0.2.26@sha256:0daaa5f0570dc7d1b701c7e38a3ac86b8d57b44cbf2f2d7292ecfe94e28f9f1d
           --config /cfg/greenmask.yml validate
 
+  greenmask-dump-restore:
+    name: Greenmask · Dump et restauration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      SOURCE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/greenmask_source
+      TARGET_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/greenmask_target
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Create the source and target databases
+        run: psql -d postgres -c "CREATE DATABASE greenmask_source" -c "CREATE DATABASE greenmask_target"
+      - name: Migrate both databases and seed the source
+        run: |
+          DATABASE_URL="$SOURCE_DATABASE_URL" pnpm --filter app db:migrate
+          DATABASE_URL="$TARGET_DATABASE_URL" pnpm --filter app db:migrate
+          DATABASE_URL="$SOURCE_DATABASE_URL" pnpm --filter app db:seed-dev
+      - name: Dump, restore and check the pseudonymised copy
+        # Runs inside the Greenmask image; the dump stays in the container and is never uploaded.
+        run: >-
+          docker run --rm --network host
+          -v "$PWD/packages/greenmask:/g:ro"
+          -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD
+          -e GREENMASK_TEST_SOURCE_DB=greenmask_source
+          -e GREENMASK_TEST_TARGET_DB=greenmask_target
+          --entrypoint bash
+          greenmask/greenmask:v0.2.26@sha256:0daaa5f0570dc7d1b701c7e38a3ac86b8d57b44cbf2f2d7292ecfe94e28f9f1d
+          /g/test/run.sh
+      - name: Migrations still apply on the restored database
+        run: DATABASE_URL="$TARGET_DATABASE_URL" pnpm --filter app db:migrate
+
   app-lint:
     name: App · Lint & Format
     runs-on: ubuntu-latest

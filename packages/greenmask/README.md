@@ -2,7 +2,7 @@
 
 Copie d'une base egapro V2 vers les environnements hors production, avec des données pseudonymisées. [Greenmask](https://greenmask.io) (Apache 2.0) remplace les identifiants directs **pendant le dump** : la donnée réelle ne quitte jamais la base source. Même structure que le dossier `packages/greenmask` du dépôt V1 (#5159).
 
-Epic : [#5160](https://github.com/SocialGouv/egapro/issues/5160). La V2 n'a pas encore de production : ce dossier livre la configuration et son garde-fou ; le dump, la restauration et la doc d'exploitation suivent dans #5338.
+Epic : [#5160](https://github.com/SocialGouv/egapro/issues/5160). Lancement, variables, usage local et stockage : [`docs/anonymisation-greenmask.md`](../../docs/anonymisation-greenmask.md). La V2 n'a pas encore de production : le job qui copiera la production vers les environnements hors production viendra ensuite.
 
 > **À valider par le DPO / RSSI** : la liste des champs masqués, exclus et conservés ci-dessous, et la durée de conservation des dumps. Rien ne restaure de donnée réelle tant que cette validation n'est pas faite.
 
@@ -14,6 +14,10 @@ Epic : [#5160](https://github.com/SocialGouv/egapro/issues/5160). La V2 n'a pas 
 | `columns.tsv` | Classement de **chaque** colonne : `masked`, `excluded`, `public` ou `technical`, avec sa justification |
 | `bin/check-coverage.sh` | Échoue si une colonne de la base n'est pas classée, si une colonne `masked` n'a pas de transformation ou si une colonne transformée manque au registre |
 | `test/check-coverage.test.sh` | Prouve que le garde-fou refuse ces trois cas |
+| `bin/dump.sh` | Sel valide → couverture → `greenmask validate` → dump pseudonymisé → rétention |
+| `bin/restore.sh` | Restore sur une cible autorisée (`local`, `test`) → vérification (`sql/verification.sql`) ; tables vidées en cas d'échec ou d'interruption |
+| `sql/verification.sql` | Compte, par colonne, les emails, téléphones et lignes d'audit non pseudonymisés d'une base restaurée |
+| `test/run.sh`, `test/fixtures.sql` | Test de bout en bout lancé en CI (job « Greenmask · Dump et restauration ») |
 
 ## Ce qui est masqué
 
