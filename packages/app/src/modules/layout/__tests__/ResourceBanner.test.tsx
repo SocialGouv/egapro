@@ -11,11 +11,15 @@ describe("ResourceBanner", () => {
 			name: /questions fréquentes/i,
 		});
 		expect(faqLink).toHaveAttribute("href", "/faq");
+		expect(faqLink).toHaveAttribute("target", "_blank");
+		expect(faqLink).toHaveAttribute("rel", "noopener noreferrer");
 
 		const aideLink = screen.getByRole("link", {
 			name: /centre d'aide/i,
 		});
 		expect(aideLink).toHaveAttribute("href", "/aide");
+		expect(aideLink).toHaveAttribute("target", "_blank");
+		expect(aideLink).toHaveAttribute("rel", "noopener noreferrer");
 
 		expect(
 			screen.queryByRole("link", { name: /nous contacter/i }),
