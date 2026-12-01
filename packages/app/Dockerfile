@@ -3,18 +3,20 @@
 ARG PNPM_VERSION=10.8.1
 
 # Builder stage: install deps + build Next.js (standalone)
-# Exact tag + digest, bumped by Dependabot (docker ecosystem). Never go below
-# 24.21.0: the global fetch() runs on the undici Node embeds, and 24.21.0 is the
-# first 24.x shipping undici >= 7.29.1.
-FROM node:24.22.1-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53 AS builder
+# Exact tag + digest, bumped by Dependabot (docker ecosystem). The global fetch()
+# runs on the undici Node embeds: never pick a Node build shipping undici below
+# 7.29.1 (26.14.0 ships 8.12.4).
+FROM node:26.14.0-alpine@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS builder
 
 WORKDIR /app
 
-# Enable pnpm via corepack (no global npm install)
+# Node 25+ no longer bundles corepack: install the pinned pnpm with npm. The
+# ARG is redeclared because a pre-FROM ARG is not visible inside a stage.
+ARG PNPM_VERSION
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 
-RUN corepack enable && corepack prepare pnpm@${PNPM_VERSION} --activate
+RUN npm install -g "pnpm@${PNPM_VERSION}"
 
 # Copy minimal files first for better layer caching
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
@@ -133,7 +135,7 @@ RUN --mount=type=cache,id=next-cache-v3,sharing=locked,target=/app/packages/app/
 
 
 # Runner stage: minimal Node runtime, no pnpm/corepack
-FROM node:24.22.1-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53 AS runner
+FROM node:26.14.0-alpine@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS runner
 
 RUN apk --update --no-cache add ca-certificates && apk upgrade
 

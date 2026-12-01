@@ -113,7 +113,7 @@ Surveiller état des pods et de la base, connexions, erreurs applicatives et de 
 
 ## 8. Clôture
 
-Pour chaque environnement, consigner la version réelle après intervention, les identifiants des preuves privées, les résultats des comparaisons, de la restauration et de la recette, les écarts et leur résolution, la décision de reprise, les heures de début/fin et le suivi de surveillance. Mettre à jour [l’architecture](architecture.md) avec un état de déploiement **vérifié** une fois les décisions approuvées et l’intervention effectuée. La version locale provisoire `postgres:17.11` ne constitue pas une décision de cible pour le cluster V2.
+Pour chaque environnement, consigner la version réelle après intervention, les identifiants des preuves privées, les résultats des comparaisons, de la restauration et de la recette, les écarts et leur résolution, la décision de reprise, les heures de début/fin et le suivi de surveillance. Mettre à jour [l’architecture](architecture.md) avec un état de déploiement **vérifié** une fois les décisions approuvées et l’intervention effectuée. La version locale `postgres:18.7` (dev local, CI, tests d’intégration) ne constitue pas une décision de cible pour le cluster V2.
 
 ## Sources
 
