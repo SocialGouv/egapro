@@ -4,6 +4,7 @@ import type { AppHref } from "~/modules/routes";
 import { FAQ, HELP } from "~/modules/routes";
 import styles from "./ResourceBanner.module.scss";
 import { DsfrPictogram } from "./shared/DsfrPictogram";
+import { NewTabNotice } from "./shared/NewTabNotice";
 
 type ResourceTileProps = {
 	href: AppHref;
@@ -23,7 +24,10 @@ function ResourceTile({
 			<div className="fr-tile__body">
 				<div className={`fr-tile__content ${styles.tileContent}`}>
 					<h3 className="fr-tile__title">
-						<Link href={href}>{title}</Link>
+						<Link href={href} rel="noopener noreferrer" target="_blank">
+							{title}
+							<NewTabNotice />
+						</Link>
 					</h3>
 					<p className="fr-tile__detail">{detail}</p>
 				</div>
