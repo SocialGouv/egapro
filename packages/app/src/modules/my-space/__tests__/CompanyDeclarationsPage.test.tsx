@@ -124,6 +124,13 @@ describe("CompanyDeclarationsPage", () => {
 		).toBeInTheDocument();
 	});
 
+	it("shows no welcome notice above the company information", () => {
+		renderPage();
+		expect(
+			screen.queryByText("Bienvenue sur votre espace Egapro"),
+		).not.toBeInTheDocument();
+	});
+
 	it("hides the CSE edit entry point once the year's démarche is completed", () => {
 		renderPage({
 			company: { ...company, gipWorkforce: 250, hasCse: true },
