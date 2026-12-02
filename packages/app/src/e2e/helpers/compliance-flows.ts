@@ -430,6 +430,18 @@ export async function saveSecondDeclaration(
 		const menSalary = options.hasGap ? "1100" : "1020";
 		await fillCategoryPayAmounts(page, { men: menSalary, women: "1000" });
 
+		// #5294 — an inverted period is refused on both bounds, on this step.
+		await page.locator("#period-start-date").fill("2026-12-31");
+		await page.locator("#period-end-date").fill("2026-01-01");
+		await page.getByRole("button", { name: "Suivant" }).click();
+		await expect(page.locator("#period-dates-error")).toHaveText(
+			"La date de fin ne peut pas être antérieure à la date de début.",
+		);
+		await expect(page.locator("#period-end-date")).toHaveAttribute(
+			"aria-invalid",
+			"true",
+		);
+
 		// Fill required reference period dates
 		await page.locator("#period-start-date").fill("2026-01-01");
 		await page.locator("#period-end-date").fill("2026-12-31");
