@@ -5,6 +5,7 @@ import {
 	GAP_JUSTIFICATIONS,
 	hasWorkforce,
 	isCategoryPayBasisApplicable,
+	isReferencePeriodOrdered,
 	isSexRemunerationComplete,
 } from "~/modules/domain";
 
@@ -157,6 +158,9 @@ export const employeeCategoryInputSchema = z.object({
 	data: employeeCategoryDataSchema,
 });
 
+export const REFERENCE_PERIOD_ORDER_MESSAGE =
+	"La date de fin ne peut pas être antérieure à la date de début.";
+
 export const updateEmployeeCategoriesSchema = z
 	.object({
 		declarationType: z.enum(["initial", "correction"]),
@@ -166,6 +170,20 @@ export const updateEmployeeCategoriesSchema = z
 		referencePeriodEnd: z.string().optional(),
 	})
 	.superRefine((value, context) => {
+		if (
+			value.referencePeriodStart !== undefined &&
+			value.referencePeriodEnd !== undefined &&
+			!isReferencePeriodOrdered(
+				value.referencePeriodStart,
+				value.referencePeriodEnd,
+			)
+		) {
+			context.addIssue({
+				code: "custom",
+				message: REFERENCE_PERIOD_ORDER_MESSAGE,
+				path: ["referencePeriodEnd"],
+			});
+		}
 		if (value.declarationType !== "initial") return;
 		value.categories.forEach((category, index) => {
 			if (category.name.length > CATEGORY_NAME_MAX_LENGTH) {
