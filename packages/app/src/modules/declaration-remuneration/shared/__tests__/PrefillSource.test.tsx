@@ -26,13 +26,9 @@ describe("PrefillSource", () => {
 		expect(screen.getByText(/01\/01\/2024 - 31\/12\/2024/)).toBeInTheDocument();
 	});
 
-	it("renders the tooltip button", () => {
+	it("ends with the source text, without a help button", () => {
 		render(<PrefillSource year={2026} />);
 
-		expect(
-			screen.getByRole("button", {
-				name: "Information sur la source des données",
-			}),
-		).toBeInTheDocument();
+		expect(screen.queryByRole("button")).not.toBeInTheDocument();
 	});
 });
