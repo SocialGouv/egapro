@@ -53,6 +53,7 @@ type CompanyData = {
 	workforce: number;
 	profile: CompanyProfile;
 	bucket: Bucket;
+	sameWorkforceByPayBasis: boolean;
 };
 
 const BUCKET_PROFILES: Record<Bucket, [CompanyProfile, CompanyProfile]> = {
@@ -104,6 +105,8 @@ type InputCompany = {
 	name: string;
 	workforce: number | null;
 	bucket?: Bucket;
+	/** Declare the same physical workforce on both pay bases (annual and hourly). */
+	sameWorkforceByPayBasis?: boolean;
 };
 
 type DedicatedCompany = InputCompany & {
@@ -162,7 +165,13 @@ function toCompanyData(input: InputCompany, bucketIndex: number): CompanyData {
 		workforce = randInt(range[0], range[1]);
 	}
 
-	return { siren: input.siren, workforce, profile, bucket };
+	return {
+		siren: input.siren,
+		workforce,
+		profile,
+		bucket,
+		sameWorkforceByPayBasis: input.sameWorkforceByPayBasis === true,
+	};
 }
 
 // ── Data generation per profile ────────────────────────────────────
@@ -257,6 +266,10 @@ function generateRow(company: CompanyData): string[] {
 	const totalMen = workforce - totalWomen;
 	const hourlyWomen = Math.round(totalWomen * randBetween(0.85, 1.0));
 	const hourlyMen = Math.round(totalMen * randBetween(0.85, 1.0));
+	const hourlyBasisWomen = company.sameWorkforceByPayBasis
+		? totalWomen
+		: hourlyWomen;
+	const hourlyBasisMen = company.sameWorkforceByPayBasis ? totalMen : hourlyMen;
 	const variableWomen = Math.round(
 		totalWomen * variablePayRatio * randBetween(0.8, 1.0),
 	);
@@ -353,10 +366,10 @@ function generateRow(company: CompanyData): string[] {
 	);
 
 	// Hourly quartile thresholds — population-weighted average hours (unbiased)
-	const totalHourly = hourlyMen + hourlyWomen;
+	const totalHourly = hourlyBasisMen + hourlyBasisWomen;
 	const avgHours =
 		totalHourly > 0
-			? (hoursH * hourlyMen + hoursW * hourlyWomen) / totalHourly
+			? (hoursH * hourlyBasisMen + hoursW * hourlyBasisWomen) / totalHourly
 			: (hoursH + hoursW) / 2;
 	const hq1 = q1Threshold / avgHours;
 	const hq2 = q2Threshold / avgHours;
@@ -394,13 +407,13 @@ function generateRow(company: CompanyData): string[] {
 		1 - q3WomenProp,
 		1 - q4WomenProp,
 	]);
-	const hourlyWomenCounts = distributeByLargestRemainder(hourlyWomen, [
+	const hourlyWomenCounts = distributeByLargestRemainder(hourlyBasisWomen, [
 		hq1WomenProp,
 		hq2WomenProp,
 		hq3WomenProp,
 		hq4WomenProp,
 	]);
-	const hourlyMenCounts = distributeByLargestRemainder(hourlyMen, [
+	const hourlyMenCounts = distributeByLargestRemainder(hourlyBasisMen, [
 		1 - hq1WomenProp,
 		1 - hq2WomenProp,
 		1 - hq3WomenProp,
@@ -429,8 +442,8 @@ function generateRow(company: CompanyData): string[] {
 		fmt2(annualAverageWorkforce(siren, workforce)),
 		String(totalMen),
 		String(totalWomen),
-		String(hourlyMen),
-		String(hourlyWomen),
+		String(hourlyBasisMen),
+		String(hourlyBasisWomen),
 		String(variableMen),
 		String(variableWomen),
 		// Indicator A — Global mean
