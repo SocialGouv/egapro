@@ -65,9 +65,9 @@ describe("getObligationWorkforce", () => {
 });
 
 describe("GIP_WORKFORCE_VOLUNTARY_DISPLAY", () => {
-	it("is the label shown instead of any Weez/INSEE fallback value", () => {
+	it("spells the voluntary tier out in words, as the mock-up does", () => {
 		expect(GIP_WORKFORCE_VOLUNTARY_DISPLAY).toBe(
-			`< ${COMPANY_SIZE_VOLUNTARY_MAX}`,
+			`moins de ${COMPANY_SIZE_VOLUNTARY_MAX}`,
 		);
 	});
 });

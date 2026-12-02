@@ -8,11 +8,9 @@ import { toNullableNumber } from "./number";
 // the company is absent from the GIP file or present with a sub-threshold
 // headcount. Named after the tier, not after the absence: both cases land here.
 //
-// The space is a plain one on purpose. A no-break space would keep the operator
-// glued to its number on a narrow reflow, but Testing Library normalises the
-// rendered text and not the needle, so every getByText on this constant would
-// stop matching. Gluing the two together belongs in CSS, not in the value.
-export const GIP_WORKFORCE_VOLUNTARY_DISPLAY = `< ${COMPANY_SIZE_VOLUNTARY_MAX}`;
+// Spelled out in words rather than with the "<" operator: screen readers read
+// the symbol badly and the mock-up writes it out (issue 5330).
+export const GIP_WORKFORCE_VOLUNTARY_DISPLAY = `moins de ${COMPANY_SIZE_VOLUNTARY_MAX}`;
 
 export function parseGipWorkforce(
 	raw: string | number | null | undefined,

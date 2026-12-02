@@ -673,7 +673,7 @@ describe("RecapitulatifPage", () => {
 		expect(screen.getByText("Convention collective")).toBeInTheDocument();
 	});
 
-	it("shows '< 50' when company.gipWorkforce is null", () => {
+	it("shows 'moins de 50' when company.gipWorkforce is null", () => {
 		render(
 			<RecapitulatifPage
 				{...defaultProps()}
@@ -688,7 +688,7 @@ describe("RecapitulatifPage", () => {
 		).toBeInTheDocument();
 	});
 
-	it("shows '< 50' instead of the exact headcount when the company is in the GIP file below the threshold", () => {
+	it("shows 'moins de 50' instead of the exact headcount when the company is in the GIP file below the threshold", () => {
 		// Issue 3914: the bracket was keyed on "absent from the GIP file", so a
 		// company present with 37 employees rendered "37".
 		render(

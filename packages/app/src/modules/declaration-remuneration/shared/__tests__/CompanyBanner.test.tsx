@@ -69,7 +69,7 @@ describe("CompanyBanner", () => {
 		expect(screen.getByText("Oui")).toBeInTheDocument();
 	});
 
-	it("keeps the workforce label and shows '< 50' as value when gipWorkforce is null, hiding the CSE datapoint", () => {
+	it("keeps the workforce label and shows 'moins de 50' as value when gipWorkforce is null, hiding the CSE datapoint", () => {
 		render(
 			<CompanyBanner
 				company={{ ...defaultCompany, gipWorkforce: null }}
@@ -84,7 +84,7 @@ describe("CompanyBanner", () => {
 		expect(screen.queryByText("Existence d'un CSE :")).not.toBeInTheDocument();
 	});
 
-	it("shows '< 50' instead of the exact headcount of a company present in the GIP file below the threshold", () => {
+	it("shows 'moins de 50' instead of the exact headcount of a company present in the GIP file below the threshold", () => {
 		// Issue 3914: the bracket was keyed on "absent from the GIP file", so a
 		// company present with 37 employees rendered "37".
 		render(
