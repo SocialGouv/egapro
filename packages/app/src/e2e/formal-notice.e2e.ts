@@ -1,5 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 
 import { getCurrentYear } from "~/modules/domain";
@@ -114,6 +115,11 @@ test.describe("Formal notice — joint evaluation report deposit", () => {
 			await page
 				.locator("#formal-notice-joint-evaluation-file-upload")
 				.setInputFiles(DUMMY_PDF);
+			await expect(
+				page.getByRole("button", {
+					name: `Supprimer ${path.basename(DUMMY_PDF)}`,
+				}),
+			).toBeVisible();
 			await page
 				.getByRole("button", { exact: true, name: SUBMIT_LABEL })
 				.click();

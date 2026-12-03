@@ -311,6 +311,12 @@ export async function uploadJointEvalPdf(
 					}
 				: DUMMY_PDF,
 		);
+		// The file is listed only once its asynchronous PDF check is over.
+		await expect(
+			page.getByRole("button", {
+				name: `Supprimer ${options.fileName ?? path.basename(DUMMY_PDF)}`,
+			}),
+		).toBeVisible();
 		await page.getByRole("button", { exact: true, name: SUBMIT_LABEL }).click();
 		await page
 			.getByText(/Je certifie que le rapport transmis est conforme/)
