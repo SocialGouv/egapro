@@ -19,7 +19,6 @@ export const APPLICATION_TABLES = [
 	"app_global_setting",
 	"app_admin_impersonation_event",
 	"app_referent",
-	"app_export",
 	"audit.action_log",
 ] as const;
 export const NOTIFICATION_TABLES = [

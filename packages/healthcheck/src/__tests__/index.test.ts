@@ -8,7 +8,6 @@ import { REMINDER_SCHEDULES } from "../probes/jobs/pgbossSchedules.js";
 const sql = (() => Promise.resolve([])) as unknown as Sql;
 
 const JOB_PROBE_KEYS = [
-	"job-export-generate",
 	"job-gip-mds-import",
 	"job-declaration-cleanup",
 	"job-user-cleanup",

@@ -2,21 +2,6 @@ import { z } from "zod";
 
 import { FIRST_DECLARATION_YEAR, getCurrentYear } from "~/modules/domain";
 
-export const exportYearQuerySchema = z.object({
-	year: z
-		.string()
-		.regex(/^\d{4}$/, "Year must be YYYY format")
-		.transform(Number),
-});
-
-export const exportYearOptionalQuerySchema = z.object({
-	year: z
-		.string()
-		.regex(/^\d{4}$/, "Year must be YYYY format")
-		.transform(Number)
-		.optional(),
-});
-
 export const exportDeclarationsQuerySchema = z.object({
 	date_begin: z
 		.string()

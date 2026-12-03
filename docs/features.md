@@ -413,14 +413,7 @@ Téléchargement déclenché depuis :
 - Page CSE (avis officiel)
 - Vue admin de la déclaration (`/admin/declarations/[id]`)
 
-### 11.2 Export Excel et API
-
-Export annuel XLSX, déclenché puis téléchargé. Les deux routes exigent le jeton `Authorization: Bearer` de `EGAPRO_EXPORT_API_TOKEN` (sealed-secret `export-api`) et répondent 401 sans lui, ou quand le jeton n'est pas configuré :
-
-| URL | Méthode | Format | Filtres |
-|---|---|---|---|
-| `/api/export/generate?year=2026` | POST | — | génère l'export de l'année |
-| `/api/export/download?year=2026` | GET | XLSX | par année |
+### 11.2 Exports et API
 
 API SUIT (`/api/v1/*`), derrière la passerelle APISIX — jamais publique :
 
@@ -439,9 +432,9 @@ API publique (aucune authentification, OpenAPI documentée) :
 | `/api/public/declarations/export` | CSV | mêmes facettes que la recherche |
 | `/api/public/docs` | Swagger UI | documentation interactive |
 
-**Module** : `~/modules/export`. **Audit** : `EXPORT_GENERATE`, `EXPORT_DOWNLOAD`, `EXPORT_API_DECLARATIONS`, `EXPORT_API_FILES` (catégorie `export`, rétention 365 jours).
+**Modules** : `~/modules/export` (API SUIT), `~/modules/public-api` (API publique). **Audit** : `EXPORT_API_DECLARATIONS`, `EXPORT_API_REPRESENTATIONS`, `EXPORT_API_FILES`, `PUBLIC_DECLARATIONS_EXPORT`, `PUBLIC_REPRESENTATIONS_EXPORT` (catégorie `export`, rétention 365 jours).
 
-**À noter** : l'export public n'expose **jamais** l'indicateur G ni les fichiers CSE / évaluation conjointe (filtrage côté serveur dans `buildExportRows`).
+**À noter** : l'export public n'expose **jamais** l'indicateur G ni les fichiers CSE / évaluation conjointe (filtrage côté serveur dans `~/modules/public-api`).
 
 ---
 

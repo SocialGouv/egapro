@@ -3,7 +3,7 @@ import type { ProbeCriticality } from "../types.js";
 /**
  * Cron definitions of the scheduled jobs the worker watches.
  *
- * These five are K8s CronJobs (`.kontinuous/templates/*-cron.yaml`, UTC). Their
+ * These four are K8s CronJobs (`.kontinuous/templates/*-cron.yaml`, UTC). Their
  * schedule is repeated here on purpose: the freshness rule belongs to this
  * worker, the screen must not re-derive a cron, and reading the CronJob object
  * would need a Kubernetes API client and RBAC we refuse. When a manifest's
@@ -23,24 +23,9 @@ export type AuditJobDefinition = {
 	cron: string;
 	timeZone: string;
 	criticality: ProbeCriticality;
-	/**
-	 * A success line is only believed when a row backs it. The export route
-	 * writes its audit line through `withAuditedRoute`, so a 200 without an
-	 * `app_export` row would otherwise read as a healthy job.
-	 */
-	corroboration?: "export-archive";
 };
 
 export const AUDIT_JOB_DEFINITIONS: readonly AuditJobDefinition[] = [
-	{
-		key: "job-export-generate",
-		label: "Génération de l'export annuel",
-		action: "export.generate",
-		cron: "0 2 * * *",
-		timeZone: "UTC",
-		criticality: "critical",
-		corroboration: "export-archive",
-	},
 	{
 		key: "job-gip-mds-import",
 		label: "Import GIP-MDS",

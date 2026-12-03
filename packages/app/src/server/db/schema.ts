@@ -1061,29 +1061,3 @@ export const healthIncidents = createTable(
 		index("health_incident_probe_key_idx").on(t.probeKey, t.startedAt),
 	],
 );
-
-// ── Export tables ───────────────────────────────────────────────────
-
-export const exports = createTable(
-	"export",
-	(d) => ({
-		id: d
-			.varchar({ length: 255 })
-			.notNull()
-			.primaryKey()
-			.$defaultFn(() => crypto.randomUUID()),
-		year: d.integer().notNull(),
-		// Keep in sync with EXPORT_VERSION in modules/export/shared/constants.ts
-		version: d.varchar({ length: 10 }).notNull().default("v1"),
-		fileName: d.varchar({ length: 255 }).notNull(),
-		s3Key: d.varchar({ length: 500 }).notNull(),
-		rowCount: d.integer().notNull(),
-		createdAt: d.timestamp({ withTimezone: true }).$defaultFn(() => new Date()),
-		// Refreshed on every successful regeneration: the daily CronJob upserts
-		// the same (year, version) row, so `created_at` alone cannot tell whether
-		// the archive was produced today. The supervision freshness probe reads
-		// this column (#5197).
-		generatedAt: d.timestamp({ withTimezone: true }).notNull().defaultNow(),
-	}),
-	(t) => [unique("export_year_version_idx").on(t.year, t.version)],
-);

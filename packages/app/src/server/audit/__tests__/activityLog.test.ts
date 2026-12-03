@@ -460,7 +460,7 @@ describe("emitActivityLog", () => {
 		emitActivityLog(
 			buildParams({
 				source: "route",
-				action: "export.download",
+				action: "public_declarations.export",
 				category: "export",
 				route: longRoute,
 				operation: "GET",

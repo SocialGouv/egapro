@@ -68,7 +68,7 @@ Trois grandes catégories de surface technique :
 
 - **Pages publiques** (recherche, FAQ, mentions légales) : Server Components, lecture seule, pas d'authentification
 - **Espace déclarant** (`/mon-espace`, `/declaration-remuneration/*`, `/avis-cse/*`) : authentifié via ProConnect, écritures protégées par tRPC
-- **API privées** : tRPC interne (`/api/trpc/*`) pour le front, et REST-like (`/api/v1/*`, `/api/export/*`, `/api/pdf/*`, `/api/upload`, `/api/declaration-lock/release`) pour les intégrations externes et les uploads
+- **API privées** : tRPC interne (`/api/trpc/*`) pour le front, et REST-like (`/api/v1/*`, `/api/pdf/*`, `/api/upload`, `/api/declaration-lock/release`) pour les intégrations externes et les uploads
 
 À côté de la surface HTTP, des **traitements planifiés** (CronJobs Kubernetes) assurent la maintenance des données : purge du log d'audit et **purge RGPD des déclarations expirées** (voir §9.6).
 
@@ -655,14 +655,13 @@ Toute nouvelle action audited requiert **3 points** :
 
 ### 9.6 Traitements planifiés (crons de maintenance des données)
 
-Six CronJobs Kubernetes assurent la maintenance et l'alimentation des données. Tous partagent `concurrencyPolicy: Forbid` et un `run` par jour (`.kontinuous/templates/*-cron.yaml`) ; ils diffèrent par leur exécutant :
+Cinq CronJobs Kubernetes assurent la maintenance et l'alimentation des données. Tous partagent `concurrencyPolicy: Forbid` et un `run` par jour (`.kontinuous/templates/*-cron.yaml`) ; ils diffèrent par leur exécutant :
 
 - **image applicative**, `backoffLimit: 0`, `restartPolicy: Never` : les trois purges, qui écrivent leur propre ligne d'audit et doivent échouer franchement plutôt que réessayer ;
-- **`curlimages/curl`**, `backoffLimit: 3`, `restartPolicy: OnFailure` : les trois déclencheurs, qui n'appellent qu'une route de l'application — le travail réel est fait par l'appel HTTP, pas par le Job.
+- **`curlimages/curl`**, `backoffLimit: 3`, `restartPolicy: OnFailure` : les deux déclencheurs, qui n'appellent qu'une route de l'application — le travail réel est fait par l'appel HTTP, pas par le Job.
 
 | CronJob | Exécutant | Horaire (UTC) | Trace applicative | Rôle |
 |---|---|---|---|---|
-| `export-generate-daily` | `POST /api/export/generate` | `0 2 * * *` (02:00) | `EXPORT_GENERATE` (`export.generate`), corroborée par une ligne `app_export` | Génère l'export annuel des indicateurs consommé par la DGT et data.gouv |
 | `user-cleanup-daily` | `packages/app/scripts/user-cleanup.ts` | `0 2 * * *` (02:00) | `SYSTEM_USER_CLEANUP` (`system.user_cleanup`) | Anonymise les comptes inactifs au-delà de la durée annoncée |
 | `gip-mds-import-daily` | `POST /api/gip-mds/import` | `0 3 * * *` (03:00) | `GIP_MDS_IMPORT` (`gip_mds.import`) | Importe le fichier GIP-MDS de la campagne (effectifs, indicateurs A–F) |
 | `declaration-cleanup-daily` | `packages/app/scripts/declaration-cleanup.ts` | `0 3 * * *` (03:00) | `SYSTEM_DECLARATION_CLEANUP` (`system.declaration_cleanup`) | Purge RGPD des déclarations dont l'année est antérieure au seuil de rétention |

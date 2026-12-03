@@ -132,8 +132,6 @@ export const AUDIT_ACTIONS = {
 	USER_FILE_DOWNLOAD: "user.file_download",
 
 	// ── Exports & external API consumers ──────────────────
-	EXPORT_DOWNLOAD: "export.download",
-	EXPORT_GENERATE: "export.generate",
 	EXPORT_API_DECLARATIONS: "export.api_declarations",
 	EXPORT_API_FILES: "export.api_files",
 	EXPORT_API_REPRESENTATIONS: "export.api_representations",
@@ -255,8 +253,6 @@ export const AUDIT_ACTION_CATEGORIES: Record<AuditActionKey, AuditCategory> = {
 	[AUDIT_ACTIONS.PDF_SIZE_PROBE]: "read_sensitive",
 	[AUDIT_ACTIONS.USER_FILE_DOWNLOAD]: "read_sensitive",
 
-	[AUDIT_ACTIONS.EXPORT_DOWNLOAD]: "export",
-	[AUDIT_ACTIONS.EXPORT_GENERATE]: "export",
 	[AUDIT_ACTIONS.EXPORT_API_DECLARATIONS]: "export",
 	[AUDIT_ACTIONS.EXPORT_API_FILES]: "export",
 	[AUDIT_ACTIONS.EXPORT_API_REPRESENTATIONS]: "export",
