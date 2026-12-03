@@ -20,8 +20,8 @@ export function ChangesTable({ changes }: Props) {
 			<thead>
 				<tr>
 					<th scope="col">Information</th>
-					<th scope="col">Valeur actuelle</th>
-					<th scope="col">Nouvelle valeur</th>
+					<th scope="col">Ancien</th>
+					<th scope="col">Nouveau</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -29,7 +29,9 @@ export function ChangesTable({ changes }: Props) {
 					<tr key={change.field}>
 						<th scope="row">{change.label}</th>
 						<td>{change.previous}</td>
-						<td>{change.next}</td>
+						<td>
+							<strong>{change.next}</strong>
+						</td>
 					</tr>
 				))}
 			</tbody>

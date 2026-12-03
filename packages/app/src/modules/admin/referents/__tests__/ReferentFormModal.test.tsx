@@ -83,11 +83,7 @@ describe("ReferentFormModal — edit", () => {
 		const headers = Array.from(table.querySelectorAll("thead th")).map(
 			(header) => header.textContent,
 		);
-		expect(headers).toEqual([
-			"Information",
-			"Valeur actuelle",
-			"Nouvelle valeur",
-		]);
+		expect(headers).toEqual(["Information", "Ancien", "Nouveau"]);
 		const rows = Array.from(table.querySelectorAll("tbody tr")).map((row) =>
 			Array.from(row.children).map((cell) => cell.textContent),
 		);

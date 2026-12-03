@@ -29,19 +29,15 @@ export function EditActions({ canReview, modalId }: EditActionsProps) {
 type ReviewActionsProps = {
 	isSaving: boolean;
 	modalId: string;
-	onBack: () => void;
 	onConfirm: () => void;
 };
 
 export function ReviewActions({
 	isSaving,
 	modalId,
-	onBack,
 	onConfirm,
 }: ReviewActionsProps) {
-	const confirmLabel = isSaving
-		? "Enregistrement en cours…"
-		: "Confirmer et enregistrer";
+	const confirmLabel = isSaving ? "Enregistrement en cours…" : "Confirmer";
 
 	return (
 		<ul className={BUTTONS_GROUP_CLASS}>
@@ -56,17 +52,7 @@ export function ReviewActions({
 				</button>
 			</li>
 			<li>
-				<button
-					aria-disabled={isSaving || undefined}
-					className="fr-btn fr-btn--secondary"
-					onClick={onBack}
-					type="button"
-				>
-					Revenir aux champs
-				</button>
-			</li>
-			<li>
-				<CancelButton className="fr-btn fr-btn--tertiary" modalId={modalId} />
+				<CancelButton className="fr-btn fr-btn--secondary" modalId={modalId} />
 			</li>
 		</ul>
 	);

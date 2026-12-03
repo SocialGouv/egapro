@@ -23,7 +23,6 @@ const REQUIRED_NOTE_ID = "profile-modal-required-note";
 export function ProfileModal() {
 	const dialogRef = useRef<HTMLDialogElement>(null);
 	const titleRef = useRef<HTMLHeadingElement>(null);
-	const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
 	const [pendingUpdate, setPendingUpdate] = useState<ProfileUpdate | null>(
 		null,
 	);
@@ -84,6 +83,9 @@ export function ProfileModal() {
 	const changes = pendingUpdate
 		? listProfileChanges(profileQuery.data, pendingUpdate)
 		: [];
+	const modalTitle = isReviewing
+		? "Confirmer la modification"
+		: "Modifier mon profil";
 
 	const submitForReview = form.handleSubmit((data) => {
 		if (listProfileChanges(profileQuery.data, data).length === 0) {
@@ -91,7 +93,7 @@ export function ProfileModal() {
 			return;
 		}
 		flushSync(() => setPendingUpdate(data));
-		reviewHeadingRef.current?.focus();
+		titleRef.current?.focus();
 	});
 
 	const onSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -100,13 +102,6 @@ export function ProfileModal() {
 			return;
 		}
 		return submitForReview(event);
-	};
-
-	const backToFields = () => {
-		if (isSaving) return;
-		resetMutation();
-		flushSync(() => setPendingUpdate(null));
-		titleRef.current?.focus();
 	};
 
 	const confirmUpdate = () => {
@@ -145,10 +140,10 @@ export function ProfileModal() {
 											ref={titleRef}
 											tabIndex={-1}
 										>
-											Modifier mon profil
+											{modalTitle}
 										</h2>
 									</div>
-									<div className="fr-col-auto">
+									<div className="fr-col-auto" hidden={isReviewing}>
 										<button
 											aria-describedby="profile-tooltip"
 											className="fr-btn fr-btn--tertiary-no-outline fr-btn--sm fr-icon-question-line"
@@ -231,7 +226,6 @@ export function ProfileModal() {
 									<ProfileReviewStep
 										changes={changes}
 										hasSaveFailed={updateProfileMutation.isError}
-										headingRef={reviewHeadingRef}
 									/>
 								)}
 							</div>
@@ -240,7 +234,6 @@ export function ProfileModal() {
 									<ReviewActions
 										isSaving={isSaving}
 										modalId={MODAL_ID}
-										onBack={backToFields}
 										onConfirm={confirmUpdate}
 									/>
 								)}

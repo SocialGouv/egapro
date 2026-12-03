@@ -31,8 +31,8 @@ describe("ChangesTable", () => {
 		const headers = screen.getAllByRole("columnheader");
 		expect(headers.map((header) => header.textContent)).toEqual([
 			"Information",
-			"Valeur actuelle",
-			"Nouvelle valeur",
+			"Ancien",
+			"Nouveau",
 		]);
 		for (const header of headers) {
 			expect(header).toHaveAttribute("scope", "col");
@@ -52,6 +52,8 @@ describe("ChangesTable", () => {
 		);
 		expect(firstRow.getByRole("cell", { name: "Martin" })).toBeInTheDocument();
 		expect(firstRow.getByRole("cell", { name: "Durand" })).toBeInTheDocument();
+		expect(firstRow.getByText("Durand").tagName).toBe("STRONG");
+		expect(firstRow.getByText("Martin").tagName).toBe("TD");
 	});
 
 	it("keeps the bordered DSFR table classes", () => {
