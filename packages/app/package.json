@@ -92,6 +92,7 @@
 		"suit-transport": "workspace:*",
 		"superjson": "^2.2.6",
 		"undici": "^8.11.2",
+		"unpdf": "^2.2.3",
 		"zod": "^4.3.6"
 	},
 	"devDependencies": {

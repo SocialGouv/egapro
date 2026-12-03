@@ -1,8 +1,17 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 
 import { LockProvider } from "~/modules/declaration-remuneration/shared/lock/LockContext";
+import { makeReadablePdfFile, preloadPdfParser } from "~/test/pdfFixtures";
 import { FormalNoticeForm } from "../FormalNoticeForm";
 
 const { mockPush, submitMock, mutationOutcome } = vi.hoisted(() => ({
@@ -63,14 +72,13 @@ const EXISTING_FILE = {
 	uploadedAt: new Date("2027-06-20T09:30:00"),
 };
 
-function selectReport(container: HTMLElement) {
+async function selectReport(container: HTMLElement) {
 	const input = container.querySelector(
 		'input[type="file"]',
 	) as HTMLInputElement;
-	const file = new File(["pdf-content"], "rapport.pdf", {
-		type: "application/pdf",
-	});
+	const file = makeReadablePdfFile("rapport.pdf");
 	fireEvent.change(input, { target: { files: [file] } });
+	await screen.findByRole("button", { name: "Supprimer rapport.pdf" });
 	return file;
 }
 
@@ -82,6 +90,8 @@ async function confirmSubmission() {
 }
 
 describe("FormalNoticeForm", () => {
+	beforeAll(preloadPdfParser);
+
 	beforeEach(() => {
 		uploadFileMock.mockReset();
 		mutationOutcome.errorMessage = null;
@@ -229,7 +239,7 @@ describe("FormalNoticeForm", () => {
 			fileName: "rapport.pdf",
 		});
 		const { container } = render(<FormalNoticeForm existingFile={null} />);
-		const file = selectReport(container);
+		const file = await selectReport(container);
 
 		await confirmSubmission();
 
@@ -256,7 +266,7 @@ describe("FormalNoticeForm", () => {
 			fileName: "rapport.pdf",
 		});
 		const { container } = render(<FormalNoticeForm existingFile={null} />);
-		selectReport(container);
+		await selectReport(container);
 
 		await confirmSubmission();
 
@@ -272,7 +282,7 @@ describe("FormalNoticeForm", () => {
 			error: "boom",
 		});
 		const { container } = render(<FormalNoticeForm existingFile={null} />);
-		selectReport(container);
+		await selectReport(container);
 
 		await confirmSubmission();
 
