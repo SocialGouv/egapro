@@ -16,8 +16,9 @@ data:
   # the mTLS CSE route answers, and the file route is read for it. Never a
   # client company.
   HEALTHCHECK_SUIT_REFERENCE_SIREN: "130025265"
-  # Exposed chain and partners: off in review apps (dev) so N namespaces do
-  # not multiply the calls to ProConnect, WEEZ and the SUIT gateway.
+  # Partner and exposed probes (ProConnect, WEEZ, the two SUIT routes, the
+  # ingress, the public API and the SUIT gateway). Set "false" to stop every
+  # outbound probe and keep the internal ones.
   HEALTHCHECK_PARTNER_PROBES_ENABLED: "true"
   # Cadence of the exposed probes; 5 min keeps the public API quota untouched
   # for real callers (the rate limiter counts per caller).

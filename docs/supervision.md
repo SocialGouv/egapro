@@ -139,7 +139,7 @@ Les variables sont référencées **par nom** ; aucune valeur déployée, aucun 
 | `HEALTHCHECK_QUEUE_MAX_PENDING` | 100 | profondeur de file au-delà de laquelle `pgboss-queue` est dégradée |
 | `HEALTHCHECK_QUEUE_MAX_AGE_SECONDS` | 900 | âge du plus ancien job au-delà duquel la file est dégradée |
 | `HEALTHCHECK_CERT_WARN_DAYS` | 30 | préavis d'expiration du certificat TLS public |
-| `HEALTHCHECK_PARTNER_PROBES_ENABLED` | `false` | arme les sondes partenaires et exposées |
+| `HEALTHCHECK_PARTNER_PROBES_ENABLED` | `false` | arme les sept sondes partenaires et exposées ; `true` en dev, preprod et prod |
 | `HEALTHCHECK_PUBLIC_URL` | — | hôte public sondé (ingress, API publique) et repli du lien de l'alerte |
 | `HEALTHCHECK_WEEZ_REFERENCE_SIREN` | — | SIREN stable dont la réponse prouve que WEEZ répond |
 | `EGAPRO_PROCONNECT_ISSUER` | — | base du document de découverte ProConnect |
@@ -178,9 +178,11 @@ Au démarrage, le worker supprime aussi les lignes `app_health_probe` des sondes
 
 ## 6. Désactiver les sondes partenaires
 
-Sur les review apps, N espaces de noms ne doivent pas multiplier les appels à ProConnect, WEEZ et à la passerelle. `HEALTHCHECK_PARTNER_PROBES_ENABLED: "false"` dans la ConfigMap `healthcheck` de l'environnement retire les huit sondes partenaires et exposées ; les sondes internes, la lecture du certificat client SUIT et les traitements continuent. Le worker journalise alors `HEALTHCHECK_PARTNER_PROBES_ENABLED is false — partner and exposed probes not scheduled`.
+Les sept sondes partenaires et exposées sont armées en dev, preprod et production (`HEALTHCHECK_PARTNER_PROBES_ENABLED: "true"`). Les review apps héritent des valeurs dev : elles sondent donc aussi, à la cadence partenaires (15 min) et exposée (5 min).
 
-La ConfigMap est montée en `optional: true` : **absente, le défaut du code s'applique (`false`)**, donc les sondes partenaires sont éteintes. Un environnement de production doit l'armer explicitement.
+`"false"` retire ces sept sondes et laisse tourner les sondes internes, la lecture du certificat client SUIT et les traitements. Le worker journalise alors `HEALTHCHECK_PARTNER_PROBES_ENABLED is false — partner and exposed probes not scheduled`. C'est le levier à utiliser si les appels sortants doivent cesser : partenaire en maintenance, quota atteint, environnement sans accès réseau.
+
+La ConfigMap est montée en `optional: true` : **absente, le défaut du code s'applique (`false`)**, donc les sondes partenaires sont éteintes. Un environnement qui doit voir la chaîne exposée et les partenaires l'arme explicitement.
 
 ## 7. Ce que l'écran montre, ce qu'il ne montre pas
 
