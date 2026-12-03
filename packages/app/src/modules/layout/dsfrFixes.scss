@@ -136,6 +136,17 @@
 	mask-image: url("/dsfr/icons/system/download-line.svg");
 }
 
+.fr-tile.fr-enlarge-link:not(.fr-tile--no-icon):has(.fr-tile__title a[target="_blank"])
+	.fr-tile__desc::after,
+.fr-tile.fr-enlarge-link:not(.fr-tile--no-icon):has(.fr-tile__title a[target="_blank"])
+	.fr-tile__detail::after,
+.fr-card.fr-enlarge-link:not(.fr-card--no-icon):has(.fr-card__title a[target="_blank"])
+	.fr-card__desc::after,
+.fr-card.fr-enlarge-link:not(.fr-card--no-icon):has(.fr-card__title a[target="_blank"])
+	.fr-card__end::after {
+	content: none;
+}
+
 // A block followed by another text block is not the last one: only the last
 // carries the icon. `:has()` outranks the rule above on `content`, and the
 // download variants never redeclare `content`, so one icon is drawn either way.
