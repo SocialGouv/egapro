@@ -1,10 +1,26 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
+import {
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
+import { makeReadablePdfFile, preloadPdfParser } from "~/test/pdfFixtures";
 import { FileUpload } from "../FileUpload";
 import { FILENAME_ERROR_MESSAGES } from "../fileNameValidation";
+import { FILE_TOO_LARGE_ERROR } from "../uploadConfig";
+import { UPLOAD_ERROR, type UploadError } from "../uploadErrors";
 
 const PDF_MIME = "application/pdf";
 
@@ -17,9 +33,7 @@ const baseProps = {
 };
 
 function makePdf(name = "rapport.pdf", size = 2048) {
-	const file = new File(["pdf"], name, { type: PDF_MIME });
-	Object.defineProperty(file, "size", { value: size });
-	return file;
+	return makeReadablePdfFile(name, size);
 }
 
 function getInput() {
@@ -29,23 +43,25 @@ function getInput() {
 function ControlledFileUpload({
 	onChange,
 	allowedMimeTypes = [PDF_MIME, "image/png"],
+	acceptLabel,
 	maxFileCount,
 	disabled,
 	fileList,
 }: {
-	onChange?: (files: File[], error: string | null) => void;
+	onChange?: (files: File[], error: UploadError | null) => void;
 	allowedMimeTypes?: string[];
+	acceptLabel?: string;
 	maxFileCount?: number;
 	disabled?: boolean;
 	fileList?: "cards" | "table";
 }) {
 	const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-	const [error, setError] = useState<string | null>(null);
+	const [error, setError] = useState<UploadError | null>(null);
 
 	return (
 		<FileUpload
 			accept=".pdf,.png"
-			acceptLabel="pdf, png"
+			acceptLabel={acceptLabel ?? "pdf, png"}
 			allowedMimeTypes={allowedMimeTypes}
 			disabled={disabled}
 			error={error}
@@ -53,6 +69,7 @@ function ControlledFileUpload({
 			inputId="test-upload"
 			labelId="test-upload-label"
 			maxFileCount={maxFileCount}
+			onErrorDismiss={() => setError(null)}
 			onFilesChange={(files, nextError) => {
 				setSelectedFiles(files);
 				setError(nextError);
@@ -64,6 +81,8 @@ function ControlledFileUpload({
 }
 
 describe("FileUpload — accessible name (RGAA 11.2)", () => {
+	beforeAll(preloadPdfParser);
+
 	function renderWithLabel() {
 		return render(
 			<>
@@ -78,6 +97,7 @@ describe("FileUpload — accessible name (RGAA 11.2)", () => {
 				<FileUpload
 					{...baseProps}
 					error={null}
+					onErrorDismiss={vi.fn()}
 					onFilesChange={vi.fn()}
 					selectedFiles={[]}
 				/>
@@ -120,6 +140,7 @@ describe("FileUpload", () => {
 			<FileUpload
 				{...baseProps}
 				error={null}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={vi.fn()}
 				selectedFiles={[]}
 			/>,
@@ -131,22 +152,27 @@ describe("FileUpload", () => {
 		expect(screen.getByText("ou glisser-le ici")).toBeInTheDocument();
 	});
 
-	it("exposes upload errors as an atomic alert", () => {
+	it("renders the upload error as an alert with a title, a description and a close button", () => {
 		render(
 			<FileUpload
 				{...baseProps}
-				error="Le format du fichier n'est pas supporté."
+				error={UPLOAD_ERROR.format("pdf")}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={vi.fn()}
 				selectedFiles={[]}
 			/>,
 		);
 
-		const messages = document.querySelector(".fr-messages-group");
-		expect(messages).toHaveAttribute("role", "alert");
-		expect(messages).toHaveAttribute("aria-atomic", "true");
-		expect(messages).toHaveTextContent(
-			"Le format du fichier n'est pas supporté.",
+		const alert = screen.getByRole("alert");
+		expect(alert).toHaveClass("fr-alert", "fr-alert--error");
+		expect(alert).toHaveTextContent("Format non supporté");
+		expect(alert).toHaveTextContent(
+			"Ce fichier ne peut pas être importé. Seuls les fichiers au format PDF sont acceptés.",
 		);
+		expect(
+			within(alert).getByRole("button", { name: "Masquer le message" }),
+		).toBeInTheDocument();
+		expect(getInput()).toHaveAttribute("aria-invalid", "true");
 	});
 
 	it("opens the file dialog when the select button is clicked", async () => {
@@ -155,6 +181,7 @@ describe("FileUpload", () => {
 			<FileUpload
 				{...baseProps}
 				error={null}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={vi.fn()}
 				selectedFiles={[]}
 			/>,
@@ -173,6 +200,7 @@ describe("FileUpload", () => {
 			<FileUpload
 				{...baseProps}
 				error={null}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={vi.fn()}
 				selectedFiles={[makePdf("avis.pdf", 2048)]}
 			/>,
@@ -196,6 +224,7 @@ describe("FileUpload", () => {
 					{...baseProps}
 					error={null}
 					fileList="table"
+					onErrorDismiss={vi.fn()}
 					onFilesChange={vi.fn()}
 					selectedFiles={[makePdf("avis.pdf", 2048)]}
 				/>,
@@ -226,6 +255,7 @@ describe("FileUpload", () => {
 					{...baseProps}
 					error={null}
 					fileList="table"
+					onErrorDismiss={vi.fn()}
 					onFilesChange={onFilesChange}
 					selectedFiles={[makePdf("avis.pdf")]}
 				/>,
@@ -248,7 +278,7 @@ describe("FileUpload", () => {
 				target: { files: [makePdf("avis.pdf")] },
 			});
 			await user.click(
-				screen.getByRole("button", { name: "Supprimer avis.pdf" }),
+				await screen.findByRole("button", { name: "Supprimer avis.pdf" }),
 			);
 
 			expect(screen.queryByRole("table")).not.toBeInTheDocument();
@@ -264,6 +294,7 @@ describe("FileUpload", () => {
 					disabled
 					error={null}
 					fileList="table"
+					onErrorDismiss={vi.fn()}
 					onFilesChange={vi.fn()}
 					selectedFiles={[makePdf("avis.pdf")]}
 				/>,
@@ -280,6 +311,7 @@ describe("FileUpload", () => {
 					{...baseProps}
 					error={null}
 					fileList="table"
+					onErrorDismiss={vi.fn()}
 					onFilesChange={vi.fn()}
 					selectedFiles={[]}
 				/>,
@@ -294,6 +326,7 @@ describe("FileUpload", () => {
 			<FileUpload
 				{...baseProps}
 				error={null}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={vi.fn()}
 				selectedFiles={[makePdf("a.pdf"), makePdf("b.pdf")]}
 			/>,
@@ -313,6 +346,7 @@ describe("FileUpload", () => {
 			<FileUpload
 				{...baseProps}
 				error={null}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={vi.fn()}
 				selectedFiles={[makePdf("avis.pdf")]}
 			/>,
@@ -331,6 +365,7 @@ describe("FileUpload", () => {
 				{...baseProps}
 				error={null}
 				maxFileCount={2}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={onFilesChange}
 				selectedFiles={[makePdf("a.pdf"), makePdf("b.pdf")]}
 			/>,
@@ -351,6 +386,7 @@ describe("FileUpload", () => {
 			<FileUpload
 				{...baseProps}
 				error={null}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={vi.fn()}
 				selectedFiles={[makePdf("doc.pdf", size)]}
 			/>,
@@ -367,6 +403,7 @@ describe("FileUpload", () => {
 			<FileUpload
 				{...baseProps}
 				error={null}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={vi.fn()}
 				selectedFiles={[makePdf("noextension", 1024)]}
 			/>,
@@ -378,12 +415,13 @@ describe("FileUpload", () => {
 		expect(screen.getByText("NOEXTENSION – 1 Ko")).toBeInTheDocument();
 	});
 
-	it("accepts a valid file through the input", () => {
+	it("accepts a valid file through the input", async () => {
 		const onFilesChange = vi.fn();
 		render(
 			<FileUpload
 				{...baseProps}
 				error={null}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={onFilesChange}
 				selectedFiles={[]}
 			/>,
@@ -392,7 +430,9 @@ describe("FileUpload", () => {
 
 		fireEvent.change(getInput(), { target: { files: [file] } });
 
-		expect(onFilesChange).toHaveBeenCalledWith([file], null);
+		await waitFor(() =>
+			expect(onFilesChange).toHaveBeenCalledWith([file], null),
+		);
 	});
 
 	it("ignores a change event with no files", () => {
@@ -401,6 +441,7 @@ describe("FileUpload", () => {
 			<FileUpload
 				{...baseProps}
 				error={null}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={onFilesChange}
 				selectedFiles={[]}
 			/>,
@@ -417,6 +458,7 @@ describe("FileUpload", () => {
 			<FileUpload
 				{...baseProps}
 				error={null}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={onFilesChange}
 				selectedFiles={[]}
 			/>,
@@ -427,9 +469,77 @@ describe("FileUpload", () => {
 
 		fireEvent.change(getInput(), { target: { files: [file] } });
 
+		expect(onFilesChange).toHaveBeenCalledWith([], UPLOAD_ERROR.format("pdf"));
+	});
+
+	it("names the accepted formats of the surface in the format error", () => {
+		const onFilesChange = vi.fn();
+		render(
+			<FileUpload
+				{...baseProps}
+				accept=".xlsx,.csv"
+				acceptLabel="xlsx, csv"
+				allowedMimeTypes={["application/pdf"]}
+				error={null}
+				onErrorDismiss={vi.fn()}
+				onFilesChange={onFilesChange}
+				selectedFiles={[]}
+			/>,
+		);
+		const file = new File(["x"], "image.png", { type: "image/png" });
+
+		fireEvent.change(getInput(), { target: { files: [file] } });
+
 		expect(onFilesChange).toHaveBeenCalledWith(
 			[],
-			"Format de fichier non supporté. Formats acceptés : pdf.",
+			expect.objectContaining({
+				title: "Format non supporté",
+				message:
+					"Ce fichier ne peut pas être importé. Seuls les fichiers au format XLSX, CSV sont acceptés.",
+			}),
+		);
+	});
+
+	it("reports the format error for a file whose extension the surface does not accept", () => {
+		const onFilesChange = vi.fn();
+		render(
+			<FileUpload
+				{...baseProps}
+				error={null}
+				onErrorDismiss={vi.fn()}
+				onFilesChange={onFilesChange}
+				selectedFiles={[]}
+			/>,
+		);
+		const file = new File(["docx"], "avis.docx", {
+			type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		});
+
+		fireEvent.change(getInput(), { target: { files: [file] } });
+
+		expect(onFilesChange).toHaveBeenCalledWith([], UPLOAD_ERROR.format("pdf"));
+	});
+
+	it("keeps the invalid-name error when the declared MIME is accepted", () => {
+		const onFilesChange = vi.fn();
+		render(
+			<FileUpload
+				{...baseProps}
+				error={null}
+				onErrorDismiss={vi.fn()}
+				onFilesChange={onFilesChange}
+				selectedFiles={[]}
+			/>,
+		);
+		const file = makeReadablePdfFile("avis-cse");
+
+		fireEvent.change(getInput(), { target: { files: [file] } });
+
+		expect(onFilesChange).toHaveBeenCalledWith(
+			[],
+			UPLOAD_ERROR.invalidFileName(
+				FILENAME_ERROR_MESSAGES.extension_mime_mismatch,
+			),
 		);
 	});
 
@@ -439,6 +549,7 @@ describe("FileUpload", () => {
 			<FileUpload
 				{...baseProps}
 				error={null}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={onFilesChange}
 				selectedFiles={[]}
 			/>,
@@ -449,30 +560,94 @@ describe("FileUpload", () => {
 
 		expect(onFilesChange).toHaveBeenCalledWith(
 			[],
-			"La taille du fichier ne doit pas dépasser 10 Mo.",
+			expect.objectContaining({
+				title: "Fichier trop volumineux",
+				message: FILE_TOO_LARGE_ERROR,
+			}),
 		);
 	});
 
-	it("renders the error message and marks the input invalid", () => {
-		render(
-			<FileUpload
-				{...baseProps}
-				error="Une erreur"
-				onFilesChange={vi.fn()}
-				selectedFiles={[]}
-			/>,
-		);
-
-		expect(screen.getByText("Une erreur")).toBeInTheDocument();
-		expect(getInput()).toHaveAttribute("aria-invalid", "true");
-	});
-
-	it("accepts a file dropped on the dropzone", () => {
+	it("keeps the valid files of a mixed selection and reports the rejected one", async () => {
 		const onFilesChange = vi.fn();
 		render(
 			<FileUpload
 				{...baseProps}
 				error={null}
+				maxFileCount={3}
+				onErrorDismiss={vi.fn()}
+				onFilesChange={onFilesChange}
+				selectedFiles={[]}
+			/>,
+		);
+		const valid = makePdf("valide.pdf");
+		const tooBig = makePdf("trop-gros.pdf", 11 * 1024 * 1024);
+
+		fireEvent.change(getInput(), {
+			target: { files: [valid, tooBig] },
+		});
+
+		await waitFor(() =>
+			expect(onFilesChange).toHaveBeenCalledWith(
+				[valid],
+				expect.objectContaining({ title: "Fichier trop volumineux" }),
+			),
+		);
+	});
+
+	it("anchors the click handler of the close button on onErrorDismiss", async () => {
+		const user = userEvent.setup();
+		const onErrorDismiss = vi.fn();
+		render(
+			<FileUpload
+				{...baseProps}
+				error={UPLOAD_ERROR.network()}
+				onErrorDismiss={onErrorDismiss}
+				onFilesChange={vi.fn()}
+				selectedFiles={[]}
+			/>,
+		);
+
+		await user.click(
+			screen.getByRole("button", { name: "Masquer le message" }),
+		);
+
+		expect(onErrorDismiss).toHaveBeenCalledTimes(1);
+	});
+
+	it("dismisses the alert and moves focus back to the selection button", async () => {
+		const user = userEvent.setup();
+		const onChange = vi.fn();
+		render(
+			<ControlledFileUpload
+				allowedMimeTypes={[PDF_MIME]}
+				onChange={onChange}
+			/>,
+		);
+
+		await userEvent.upload(
+			getInput(),
+			new File(["x"], "image.png", { type: "image/png" }),
+		);
+		expect(screen.getByRole("alert")).toBeInTheDocument();
+
+		await user.click(
+			screen.getByRole("button", { name: "Masquer le message" }),
+		);
+
+		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: /Sélectionner un fichier/ }),
+		).toHaveFocus();
+		expect(onChange).toHaveBeenCalledTimes(1);
+	});
+
+	it("accepts a file dropped on the dropzone", async () => {
+		const onFilesChange = vi.fn();
+		render(
+			<FileUpload
+				{...baseProps}
+				error={null}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={onFilesChange}
 				selectedFiles={[]}
 			/>,
@@ -484,7 +659,9 @@ describe("FileUpload", () => {
 		fireEvent.dragOver(dropzone, { dataTransfer: { files: [file] } });
 		fireEvent.drop(dropzone, { dataTransfer: { files: [file] } });
 
-		expect(onFilesChange).toHaveBeenCalledWith([file], null);
+		await waitFor(() =>
+			expect(onFilesChange).toHaveBeenCalledWith([file], null),
+		);
 	});
 
 	it("ignores a drop with no files", () => {
@@ -493,6 +670,7 @@ describe("FileUpload", () => {
 			<FileUpload
 				{...baseProps}
 				error={null}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={onFilesChange}
 				selectedFiles={[]}
 			/>,
@@ -509,6 +687,7 @@ describe("FileUpload", () => {
 			<FileUpload
 				{...baseProps}
 				error={null}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={vi.fn()}
 				selectedFiles={[]}
 			/>,
@@ -523,13 +702,14 @@ describe("FileUpload", () => {
 		expect(dropzone).toBeInTheDocument();
 	});
 
-	it("caps the selection at the remaining slots", () => {
+	it("caps the selection at the remaining slots", async () => {
 		const onFilesChange = vi.fn();
 		render(
 			<FileUpload
 				{...baseProps}
 				error={null}
 				maxFileCount={2}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={onFilesChange}
 				selectedFiles={[makePdf("a.pdf")]}
 			/>,
@@ -539,6 +719,7 @@ describe("FileUpload", () => {
 			target: { files: [makePdf("b.pdf"), makePdf("c.pdf")] },
 		});
 
+		await waitFor(() => expect(onFilesChange).toHaveBeenCalled());
 		const [files] = onFilesChange.mock.calls[0] ?? [];
 		expect(files).toHaveLength(2);
 		expect(files[1].name).toBe("b.pdf");
@@ -550,6 +731,7 @@ describe("FileUpload", () => {
 				{...baseProps}
 				disabled
 				error={null}
+				onErrorDismiss={vi.fn()}
 				onFilesChange={vi.fn()}
 				selectedFiles={[]}
 			/>,
@@ -562,13 +744,126 @@ describe("FileUpload", () => {
 	});
 });
 
+describe("FileUpload — fichier déjà déposé (#5187)", () => {
+	const DUPLICATE = UPLOAD_ERROR.duplicate();
+
+	function renderWithDeposited(
+		depositedFiles: { name: string; size: number | null }[],
+		selectedFiles: File[] = [],
+	) {
+		const onFilesChange = vi.fn();
+		render(
+			<FileUpload
+				{...baseProps}
+				depositedFiles={depositedFiles}
+				error={null}
+				maxFileCount={4}
+				onErrorDismiss={vi.fn()}
+				onFilesChange={onFilesChange}
+				selectedFiles={selectedFiles}
+			/>,
+		);
+		return onFilesChange;
+	}
+
+	it("refuses a file already deposited with the same name and size (S6)", () => {
+		const onFilesChange = renderWithDeposited([
+			{ name: "avis.pdf", size: 2048 },
+		]);
+
+		fireEvent.change(getInput(), {
+			target: { files: [makePdf("avis.pdf", 2048)] },
+		});
+
+		expect(onFilesChange).toHaveBeenCalledWith([], DUPLICATE);
+	});
+
+	it("adds a file present twice in the same selection only once (S7)", async () => {
+		const onFilesChange = renderWithDeposited([]);
+		const first = makePdf("avis.pdf", 2048);
+		const copy = makePdf("avis.pdf", 2048);
+
+		fireEvent.change(getInput(), { target: { files: [first, copy] } });
+
+		await waitFor(() =>
+			expect(onFilesChange).toHaveBeenCalledWith([first], DUPLICATE),
+		);
+	});
+
+	it("refuses a file already in the current selection", () => {
+		const selected = makePdf("avis.pdf", 2048);
+		const onFilesChange = renderWithDeposited([], [selected]);
+
+		fireEvent.change(getInput(), {
+			target: { files: [makePdf("avis.pdf", 2048)] },
+		});
+
+		expect(onFilesChange).toHaveBeenCalledWith([selected], DUPLICATE);
+	});
+
+	it("matches on the name alone when the deposited size is unknown (S8)", () => {
+		const onFilesChange = renderWithDeposited([
+			{ name: "avis.pdf", size: null },
+		]);
+
+		fireEvent.change(getInput(), {
+			target: { files: [makePdf("avis.pdf", 4096)] },
+		});
+
+		expect(onFilesChange).toHaveBeenCalledWith([], DUPLICATE);
+	});
+
+	it("accepts a file with the same name but another size", async () => {
+		const onFilesChange = renderWithDeposited([
+			{ name: "avis.pdf", size: 2048 },
+		]);
+		const resized = makePdf("avis.pdf", 4096);
+
+		fireEvent.change(getInput(), { target: { files: [resized] } });
+
+		await waitFor(() =>
+			expect(onFilesChange).toHaveBeenCalledWith([resized], null),
+		);
+	});
+
+	it("keeps the other valid files of a selection holding a duplicate", async () => {
+		const onFilesChange = renderWithDeposited([
+			{ name: "avis.pdf", size: 2048 },
+		]);
+		const fresh = makePdf("autre-avis.pdf", 2048);
+
+		fireEvent.change(getInput(), {
+			target: { files: [makePdf("avis.pdf", 2048), fresh] },
+		});
+
+		await waitFor(() =>
+			expect(onFilesChange).toHaveBeenCalledWith([fresh], DUPLICATE),
+		);
+	});
+
+	it("reports the format error before the duplicate one", () => {
+		const onFilesChange = renderWithDeposited([
+			{ name: "avis.docx", size: 2048 },
+		]);
+		const docx = new File(["doc"], "avis.docx", {
+			type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		});
+		Object.defineProperty(docx, "size", { value: 2048 });
+
+		fireEvent.change(getInput(), { target: { files: [docx] } });
+
+		expect(onFilesChange).toHaveBeenCalledWith(
+			[],
+			expect.objectContaining({ title: "Format non supporté" }),
+		);
+	});
+});
+
 describe("FileUpload filename validation", () => {
 	it("S1: accepts a valid name with accents and emoji, no error and the file is listed", async () => {
 		const onChange = vi.fn();
 		render(<ControlledFileUpload onChange={onChange} />);
-		const file = new File(["pdf-bytes"], "Mon avis CSE — été 2024 🎉.pdf", {
-			type: PDF_MIME,
-		});
+		const file = makeReadablePdfFile("Mon avis CSE — été 2024 🎉.pdf");
 
 		await userEvent.upload(getInput(), file);
 
@@ -582,17 +877,18 @@ describe("FileUpload filename validation", () => {
 	it("S2: rejects a forbidden character with the forbidden_char message and no file listed", async () => {
 		const onChange = vi.fn();
 		render(<ControlledFileUpload onChange={onChange} />);
-		const file = new File(["pdf-bytes"], "avis<cse>.pdf", { type: PDF_MIME });
+		const file = makeReadablePdfFile("avis<cse>.pdf");
 
 		await userEvent.upload(getInput(), file);
 
 		expect(onChange).toHaveBeenCalledWith(
 			[],
-			FILENAME_ERROR_MESSAGES.forbidden_char,
+			UPLOAD_ERROR.invalidFileName(FILENAME_ERROR_MESSAGES.forbidden_char),
 		);
 		expect(
 			screen.getByText(FILENAME_ERROR_MESSAGES.forbidden_char),
 		).toBeInTheDocument();
+		expect(screen.getByText("Nom de fichier invalide")).toBeInTheDocument();
 		expect(screen.queryByText("avis<cse>.pdf")).not.toBeInTheDocument();
 	});
 
@@ -600,11 +896,14 @@ describe("FileUpload filename validation", () => {
 		const onChange = vi.fn();
 		render(<ControlledFileUpload onChange={onChange} />);
 		const longName = `${"a".repeat(201)}.pdf`;
-		const file = new File(["pdf-bytes"], longName, { type: PDF_MIME });
+		const file = makeReadablePdfFile(longName);
 
 		await userEvent.upload(getInput(), file);
 
-		expect(onChange).toHaveBeenCalledWith([], FILENAME_ERROR_MESSAGES.too_long);
+		expect(onChange).toHaveBeenCalledWith(
+			[],
+			UPLOAD_ERROR.invalidFileName(FILENAME_ERROR_MESSAGES.too_long),
+		);
 		expect(screen.getByText(/200/)).toBeInTheDocument();
 		expect(
 			screen.getByText(FILENAME_ERROR_MESSAGES.too_long),
@@ -620,7 +919,9 @@ describe("FileUpload filename validation", () => {
 
 		expect(onChange).toHaveBeenCalledWith(
 			[],
-			FILENAME_ERROR_MESSAGES.extension_mime_mismatch,
+			UPLOAD_ERROR.invalidFileName(
+				FILENAME_ERROR_MESSAGES.extension_mime_mismatch,
+			),
 		);
 		expect(
 			screen.getByText(FILENAME_ERROR_MESSAGES.extension_mime_mismatch),
@@ -630,15 +931,13 @@ describe("FileUpload filename validation", () => {
 	it("S5: rejects an invisible character with the invisible_char message", async () => {
 		const onChange = vi.fn();
 		render(<ControlledFileUpload onChange={onChange} />);
-		const file = new File(["pdf-bytes"], "avis\u202Ecse.pdf", {
-			type: PDF_MIME,
-		});
+		const file = makeReadablePdfFile("avis\u202Ecse.pdf");
 
 		await userEvent.upload(getInput(), file);
 
 		expect(onChange).toHaveBeenCalledWith(
 			[],
-			FILENAME_ERROR_MESSAGES.invisible_char,
+			UPLOAD_ERROR.invalidFileName(FILENAME_ERROR_MESSAGES.invisible_char),
 		);
 		expect(
 			screen.getByText(FILENAME_ERROR_MESSAGES.invisible_char),
@@ -659,7 +958,7 @@ describe("FileUpload filename validation", () => {
 
 		expect(onChange).toHaveBeenCalledWith(
 			[],
-			FILENAME_ERROR_MESSAGES.forbidden_char,
+			UPLOAD_ERROR.invalidFileName(FILENAME_ERROR_MESSAGES.forbidden_char),
 		);
 	});
 });

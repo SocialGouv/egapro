@@ -7,9 +7,18 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useSession } from "next-auth/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 import { LockProvider } from "~/modules/declaration-remuneration/shared/lock/LockContext";
-import { FILENAME_ERROR_MESSAGES, SUBMIT_LABEL } from "~/modules/shared";
+import { SUBMIT_LABEL, UPLOAD_ERROR } from "~/modules/shared";
+import { makeReadablePdfFile, preloadPdfParser } from "~/test/pdfFixtures";
 import { computeContentTypeColumns } from "../contentTypeColumns";
 import { Step2Upload } from "../Step2Upload";
 import type {
@@ -161,6 +170,8 @@ function renderStep(
 }
 
 describe("Step2Upload", () => {
+	beforeAll(preloadPdfParser);
+
 	beforeEach(() => {
 		pushMock.mockReset();
 		refreshMock.mockReset();
@@ -285,15 +296,16 @@ describe("Step2Upload", () => {
 		expect(screen.queryByRole("table")).not.toBeInTheDocument();
 	});
 
-	it("shows the extension/MIME error for a .txt file", () => {
+	it("shows the unsupported-format error for a .txt file", () => {
 		renderStep();
 
 		const file = new File(["content"], "test.txt", { type: "text/plain" });
 		fireEvent.change(getFileInput(), { target: { files: [file] } });
 
 		expect(
-			screen.getByText(FILENAME_ERROR_MESSAGES.extension_mime_mismatch),
+			screen.getByText(UPLOAD_ERROR.format("pdf").message),
 		).toBeInTheDocument();
+		expect(screen.getByText("Format non supporté")).toBeInTheDocument();
 	});
 
 	it("shows the unsupported-format error for a valid-named non-PDF file", () => {
@@ -305,10 +317,9 @@ describe("Step2Upload", () => {
 		fireEvent.change(fileInput, { target: { files: [file] } });
 
 		expect(
-			screen.getByText(
-				"Format de fichier non supporté. Formats acceptés : pdf.",
-			),
+			screen.getByText(UPLOAD_ERROR.format("pdf").message),
 		).toBeInTheDocument();
+		expect(screen.getByText("Format non supporté")).toBeInTheDocument();
 	});
 
 	it("shows error for file exceeding 10 MB", () => {
@@ -321,15 +332,16 @@ describe("Step2Upload", () => {
 		fireEvent.change(getFileInput(), { target: { files: [file] } });
 
 		expect(
-			screen.getByText("La taille du fichier ne doit pas dépasser 10 Mo."),
+			screen.getByText(UPLOAD_ERROR.tooLarge().message),
 		).toBeInTheDocument();
+		expect(screen.getByText("Fichier trop volumineux")).toBeInTheDocument();
 	});
 
 	it("keeps the non-blocking upload progress message polite, outside any alert", async () => {
 		uploadFileMock.mockReturnValue(new Promise(() => undefined));
 		renderStep();
 
-		const file = new File(["content"], "avis.pdf", { type: "application/pdf" });
+		const file = makeReadablePdfFile("avis.pdf");
 		fireEvent.change(getFileInput(), { target: { files: [file] } });
 
 		const progress = await screen.findByText(
@@ -355,7 +367,7 @@ describe("Step2Upload", () => {
 
 		renderStep();
 
-		const file = new File(["content"], "avis.pdf", { type: "application/pdf" });
+		const file = makeReadablePdfFile("avis.pdf");
 		fireEvent.change(getFileInput(), { target: { files: [file] } });
 
 		// Selection alone triggers the upload — no intermediate "Importer" step.
@@ -519,7 +531,7 @@ describe("Step2Upload", () => {
 
 		await user.click(submit);
 
-		expect(screen.getByText("Un avis CSE est manquant")).toBeInTheDocument();
+		expect(screen.getAllByText("Un avis CSE est manquant")).toHaveLength(4);
 		expect(
 			screen.getByText(
 				"Ajoutez l'avis d'exactitude des données et des méthodes de calcul de la première déclaration, ou indiquez s'il est déjà inclus dans l'un des fichiers déposés.",
@@ -551,7 +563,7 @@ describe("Step2Upload", () => {
 		).not.toBeInTheDocument();
 	});
 
-	it("moves focus to the alert announcing the blocking errors after a failed submit", async () => {
+	it("moves focus to the alerts announcing the blocking errors after a failed submit", async () => {
 		const user = userEvent.setup();
 		renderStep({
 			columns: DUAL_COLUMNS,
@@ -560,10 +572,12 @@ describe("Step2Upload", () => {
 
 		await user.click(screen.getByRole("button", { name: "Transmettre" }));
 
-		expect(alertAnnouncing("Un avis CSE est manquant")).toHaveFocus();
+		expect(document.activeElement).toContainElement(
+			alertAnnouncing("Un avis CSE est manquant") ?? null,
+		);
 	});
 
-	it("does not re-announce the alert when a checkbox is toggled after a failed submit, and drops the covered entry", async () => {
+	it("does not re-announce the alerts when a checkbox is toggled after a failed submit, and drops the covered one", async () => {
 		const user = userEvent.setup();
 		renderStep({
 			columns: DUAL_COLUMNS,
@@ -571,10 +585,10 @@ describe("Step2Upload", () => {
 		});
 
 		await user.click(screen.getByRole("button", { name: "Transmettre" }));
-		const alert = alertAnnouncing("Un avis CSE est manquant");
 		const accuracyMessage =
 			"Ajoutez l'avis d'exactitude des données et des méthodes de calcul de la première déclaration";
-		expect(alert?.textContent).toContain(accuracyMessage);
+		expect(alertAnnouncing(accuracyMessage)).toBeInTheDocument();
+		const secondDeclarationAlert = alertAnnouncing("seconde déclaration");
 
 		await user.click(
 			screen.getByRole("checkbox", {
@@ -582,14 +596,15 @@ describe("Step2Upload", () => {
 			}),
 		);
 
-		const alertAfter = alertAnnouncing("Un avis CSE est manquant");
-		expect(alertAfter).toBe(alert);
-		expect(alertAfter?.textContent).not.toContain(accuracyMessage);
-		expect(alertAfter?.textContent).toContain("seconde déclaration");
-		expect(alertAfter).not.toHaveFocus();
+		expect(alertAnnouncing(accuracyMessage)).toBeUndefined();
+		expect(screen.getAllByText("Un avis CSE est manquant")).toHaveLength(3);
+		expect(alertAnnouncing("seconde déclaration")).toBe(secondDeclarationAlert);
+		expect(document.activeElement).not.toContainElement(
+			secondDeclarationAlert ?? null,
+		);
 	});
 
-	it("announces the alert again on a second failed submit with the same errors", async () => {
+	it("announces the alerts again on a second failed submit with the same errors", async () => {
 		const user = userEvent.setup();
 		renderStep({
 			columns: DUAL_COLUMNS,
@@ -604,7 +619,41 @@ describe("Step2Upload", () => {
 		const secondAlert = alertAnnouncing("Un avis CSE est manquant");
 		expect(secondAlert).toBeInTheDocument();
 		expect(secondAlert).not.toBe(firstAlert);
-		expect(secondAlert).toHaveFocus();
+		expect(document.activeElement).toContainElement(secondAlert ?? null);
+	});
+
+	it("hides a dismissed alert until the next attempt, which shows it again while the cause persists (S16)", async () => {
+		const user = userEvent.setup();
+		renderStep({ columns: SINGLE_COLUMN, existingFiles: [] });
+		const submit = screen.getByRole("button", { name: "Transmettre" });
+
+		await user.click(submit);
+		expect(alertAnnouncing("Aucun avis déposé")).toBeInTheDocument();
+
+		await user.click(
+			screen.getByRole("button", { name: "Masquer le message" }),
+		);
+		expect(screen.queryByText("Aucun avis déposé")).not.toBeInTheDocument();
+
+		await user.click(submit);
+		expect(alertAnnouncing("Aucun avis déposé")).toBeInTheDocument();
+		expect(finalizeMutateAsyncMock).not.toHaveBeenCalled();
+	});
+
+	it("returns focus to the submit button when an alert is dismissed with the keyboard", async () => {
+		const user = userEvent.setup();
+		renderStep({ columns: SINGLE_COLUMN, existingFiles: [] });
+		const submit = screen.getByRole("button", { name: "Transmettre" });
+
+		await user.click(submit);
+		const closeButton = screen.getByRole("button", {
+			name: "Masquer le message",
+		});
+		closeButton.focus();
+		await user.keyboard("{Enter}");
+
+		expect(screen.queryByText("Aucun avis déposé")).not.toBeInTheDocument();
+		expect(submit).toHaveFocus();
 	});
 
 	it("blocks finalize and names a file row left without any checked checkbox", async () => {
@@ -800,7 +849,7 @@ describe("Step2Upload", () => {
 		// never persisted — so submit blocks on the missing content type.
 		await user.click(screen.getByRole("button", { name: SUBMIT_LABEL }));
 
-		expect(screen.getByText("Un avis CSE est manquant")).toBeInTheDocument();
+		expect(screen.getAllByText("Un avis CSE est manquant")).toHaveLength(2);
 		expect(finalizeMutateAsyncMock).not.toHaveBeenCalled();
 	});
 
@@ -1007,7 +1056,7 @@ describe("Step2Upload", () => {
 
 		await user.click(screen.getByRole("button", { name: SUBMIT_LABEL }));
 
-		expect(screen.getByText("Un avis CSE est manquant")).toBeInTheDocument();
+		expect(screen.getAllByText("Un avis CSE est manquant")).toHaveLength(2);
 		expect(finalizeMutateAsyncMock).not.toHaveBeenCalled();
 	});
 
@@ -1229,6 +1278,57 @@ describe("Step2Upload", () => {
 				deleteMutationOptions.onError?.();
 			});
 		}).not.toThrow();
+	});
+
+	describe("already deposited file (#5187)", () => {
+		function makePdfOfSize(name: string, size: number) {
+			const file = makeReadablePdfFile(name);
+			Object.defineProperty(file, "size", { value: size });
+			return file;
+		}
+
+		it("refuses a file already in the table without uploading it", async () => {
+			renderStep({
+				columns: ACCURACY_AND_GAP_COLUMNS,
+				existingFiles: [makeFile("avis-1.pdf", "file-1")],
+			});
+
+			fireEvent.change(getFileInput(), {
+				target: { files: [makePdfOfSize("avis-1.pdf", 63365)] },
+			});
+
+			expect(alertAnnouncing("Fichier déjà déposé")).toBeDefined();
+			expect(
+				screen.getByText(
+					"Ce fichier a déjà été ajouté. Vérifiez la liste des fichiers déposés.",
+				),
+			).toBeInTheDocument();
+			expect(uploadFileMock).not.toHaveBeenCalled();
+			expect(screen.getAllByRole("link", { name: /avis-1\.pdf/ })).toHaveLength(
+				1,
+			);
+		});
+
+		it("keeps the deposited file associable after a duplicate refusal", async () => {
+			const user = userEvent.setup();
+			renderStep({
+				columns: ACCURACY_AND_GAP_COLUMNS,
+				existingFiles: [makeFile("avis-1.pdf", "file-1")],
+			});
+			fireEvent.change(getFileInput(), {
+				target: { files: [makePdfOfSize("avis-1.pdf", 63365)] },
+			});
+
+			await user.click(
+				screen.getByRole("checkbox", { name: "Exactitude — avis-1.pdf" }),
+			);
+
+			expect(setTypesMutateMock).toHaveBeenCalledWith({
+				associations: [
+					{ declarationNumber: 1, type: "accuracy", fileId: "file-1" },
+				],
+			});
+		});
 	});
 
 	describe("single possible association (#4731)", () => {

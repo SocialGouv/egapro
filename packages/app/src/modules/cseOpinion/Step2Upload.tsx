@@ -205,6 +205,7 @@ export function Step2Upload({
 	}, [finalizeMutation, router]);
 
 	const {
+		clearUploadError,
 		closeModal,
 		handleFilesChange,
 		isPending: isUploadingFiles,
@@ -216,6 +217,15 @@ export function Step2Upload({
 		onAllUploaded: refreshFileList,
 		autoUpload: true,
 	});
+
+	const depositedFiles = useMemo(
+		() =>
+			existingFiles.map(({ fileName, fileSize }) => ({
+				name: fileName,
+				size: fileSize,
+			})),
+		[existingFiles],
+	);
 
 	const missingColumns = useMemo(
 		() => getMissingColumns(columns, associations),
@@ -246,6 +256,8 @@ export function Step2Upload({
 			dialog.showModal();
 		}
 	}, [modalRef]);
+
+	const submitButtonRef = useRef<HTMLButtonElement | null>(null);
 
 	const handleFormSubmit = useCallback(
 		(event: React.FormEvent) => {
@@ -328,11 +340,13 @@ export function Step2Upload({
 						accept=".pdf"
 						acceptLabel="pdf"
 						allowedMimeTypes={["application/pdf"]}
+						depositedFiles={depositedFiles}
 						disabled={isReadOnly || isUploadingFiles || isComplete}
 						error={uploadError}
 						inputId="cse-file-upload"
 						labelId="cse-file-upload-label"
 						maxFileCount={remainingSlots}
+						onErrorDismiss={clearUploadError}
 						onFilesChange={handleFilesChange}
 						selectedFiles={selectedFiles}
 					/>
@@ -365,6 +379,7 @@ export function Step2Upload({
 					{submissionAlert && (
 						<SubmissionAlerts
 							key={submissionAlert.attempt}
+							returnFocusRef={submitButtonRef}
 							snapshot={submissionAlert}
 							stillMissingIds={stillMissingIds}
 							stillNoFile={!hasExistingFiles}
@@ -402,6 +417,7 @@ export function Step2Upload({
 								hasPendingAssociationWrite ||
 								finalizeMutation.isPending
 							}
+							ref={submitButtonRef}
 							type="submit"
 						>
 							{SUBMIT_LABEL}

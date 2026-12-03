@@ -205,7 +205,7 @@ test.describe("[CAS-06] Path 4: gap + hasCse → joint evaluation → /avis-cse"
 					.getByRole("button", { exact: true, name: SUBMIT_LABEL })
 					.click();
 				await expect(
-					page.getByRole("heading", { name: NO_FILE_ALERT.title }),
+					page.getByRole("alert").filter({ hasText: NO_FILE_ALERT.title }),
 				).toBeVisible();
 			});
 
