@@ -9,6 +9,7 @@ export {
 	categoryFormSchema,
 	compliancePathFormSchema,
 	employeeCategoryInputSchema,
+	REFERENCE_PERIOD_ORDER_MESSAGE,
 	updateEmployeeCategoriesSchema,
 	updateStep1Schema,
 	updateStep2Schema,

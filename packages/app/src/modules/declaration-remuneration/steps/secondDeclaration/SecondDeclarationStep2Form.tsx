@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useIsImpersonating } from "~/modules/auth";
+import { REFERENCE_PERIOD_ORDER_MESSAGE } from "~/modules/declaration-remuneration/schemas";
 import { DraftLoadingState } from "~/modules/declaration-remuneration/shared/draft/DraftLoadingState";
 import { useDeclarationDraft } from "~/modules/declaration-remuneration/shared/draft/useDeclarationDraft";
 import { useDraftHydration } from "~/modules/declaration-remuneration/shared/draft/useDraftHydration";
@@ -12,6 +13,7 @@ import {
 	type CompliancePathValue,
 	type DeclarationFsmStatus,
 	getReferenceYearFor,
+	isReferencePeriodOrdered,
 	isSecondDeclarationWritable,
 	type LastTransmission,
 } from "~/modules/domain";
@@ -63,6 +65,17 @@ export function SecondDeclarationStep2Form({
 	const [startDate, setStartDate] = useState(initialStartDate);
 	const [endDate, setEndDate] = useState(initialEndDate);
 	const [periodError, setPeriodError] = useState("");
+	const [periodRangeError, setPeriodRangeError] = useState("");
+
+	function handleStartDateChange(value: string) {
+		setStartDate(value);
+		setPeriodRangeError("");
+	}
+
+	function handleEndDateChange(value: string) {
+		setEndDate(value);
+		setPeriodRangeError("");
+	}
 
 	const sourceData =
 		initialSecondDeclarationCategories &&
@@ -127,12 +140,19 @@ export function SecondDeclarationStep2Form({
 			onSubmit={(data) => {
 				if (!isWritable) return;
 				if (!startDate || !endDate) {
+					setPeriodRangeError("");
 					setPeriodError(
 						"La période de référence est obligatoire. Veuillez renseigner les dates de début et de fin.",
 					);
 					return;
 				}
+				if (!isReferencePeriodOrdered(startDate, endDate)) {
+					setPeriodError("");
+					setPeriodRangeError(REFERENCE_PERIOD_ORDER_MESSAGE);
+					return;
+				}
 				setPeriodError("");
+				setPeriodRangeError("");
 				mutation.mutate({
 					declarationType: "correction",
 					source: data.source,
@@ -148,8 +168,9 @@ export function SecondDeclarationStep2Form({
 				<ReferencePeriodPicker
 					disabled={isFormDisabled}
 					endDate={endDate}
-					onEndDateChange={setEndDate}
-					onStartDateChange={setStartDate}
+					errorMessage={periodRangeError}
+					onEndDateChange={handleEndDateChange}
+					onStartDateChange={handleStartDateChange}
 					readOnly={isLocked}
 					startDate={startDate}
 				/>

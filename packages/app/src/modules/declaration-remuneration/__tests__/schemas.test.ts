@@ -6,6 +6,7 @@ import {
 	categoryCorrectionFormSchema,
 	categoryFormSchema,
 	compliancePathFormSchema,
+	REFERENCE_PERIOD_ORDER_MESSAGE,
 	updateEmployeeCategoriesSchema,
 	updateStep1Schema,
 	updateStep4Schema,
@@ -609,5 +610,64 @@ describe("compliancePathFormSchema", () => {
 				path: "retired_path",
 			}).success,
 		).toBe(false);
+	});
+});
+
+function parseReferencePeriod(
+	referencePeriodStart: string | undefined,
+	referencePeriodEnd: string | undefined,
+	declarationType: "initial" | "correction" = "correction",
+) {
+	return updateEmployeeCategoriesSchema.safeParse({
+		declarationType,
+		source: "dads",
+		categories: [
+			{
+				name: "Cadres",
+				data: {
+					womenCount: 2,
+					menCount: 2,
+					...WOMEN_PAY_VALUES,
+					...MEN_PAY_VALUES,
+				},
+			},
+		],
+		referencePeriodStart,
+		referencePeriodEnd,
+	});
+}
+
+describe("updateEmployeeCategoriesSchema — reference period ordering (#5294)", () => {
+	it("accepts a period that ends after it starts", () => {
+		expect(parseReferencePeriod("2026-01-01", "2026-06-30").success).toBe(true);
+	});
+
+	it("accepts a period whose bounds are the same day", () => {
+		expect(parseReferencePeriod("2026-01-01", "2026-01-01").success).toBe(true);
+	});
+
+	it("rejects an inverted period on the end bound", () => {
+		const result = parseReferencePeriod("2026-09-01", "2026-06-01");
+		expect(result.success).toBe(false);
+		if (!result.success) {
+			expect(result.error.issues).toContainEqual(
+				expect.objectContaining({
+					message: REFERENCE_PERIOD_ORDER_MESSAGE,
+					path: ["referencePeriodEnd"],
+				}),
+			);
+		}
+	});
+
+	it("rejects an inverted period for an initial declaration too", () => {
+		expect(
+			parseReferencePeriod("2026-09-01", "2026-06-01", "initial").success,
+		).toBe(false);
+	});
+
+	it("does not constrain a declaration without reference period bounds", () => {
+		expect(parseReferencePeriod(undefined, undefined, "initial").success).toBe(
+			true,
+		);
 	});
 });

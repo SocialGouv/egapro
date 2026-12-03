@@ -1,7 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { REFERENCE_PERIOD_ORDER_MESSAGE } from "~/modules/declaration-remuneration/schemas";
 import { LockProvider } from "~/modules/declaration-remuneration/shared/lock/LockContext";
 import type { EmployeeCategoryRow } from "~/modules/declaration-remuneration/types";
 import { SecondDeclarationStep2Form } from "../SecondDeclarationStep2Form";
@@ -594,5 +595,68 @@ describe("SecondDeclarationStep2Form — non-calculable category (#3678)", () =>
 		expect(
 			screen.getByLabelText("Salaire de base annuel femmes, catégorie 1"),
 		).toHaveValue("");
+	});
+});
+
+describe("SecondDeclarationStep2Form — reference period ordering (#5294)", () => {
+	it("blocks submission and flags both dates when the end precedes the start", async () => {
+		const user = userEvent.setup();
+		renderStep2({
+			initialEndDate: "2024-01-01",
+			initialSource: "accord-entreprise",
+			initialStartDate: "2024-12-31",
+		});
+
+		await user.click(screen.getByRole("button", { name: /suivant/i }));
+
+		expect(mutateMock).not.toHaveBeenCalled();
+		expect(
+			screen.getByText(REFERENCE_PERIOD_ORDER_MESSAGE),
+		).toBeInTheDocument();
+		expect(screen.getByLabelText(/Date de début/)).toHaveAttribute(
+			"aria-invalid",
+			"true",
+		);
+		expect(screen.getByLabelText(/Date de fin/)).toHaveAttribute(
+			"aria-invalid",
+			"true",
+		);
+	});
+
+	it("accepts a period whose bounds are the same day", async () => {
+		const user = userEvent.setup();
+		renderStep2({
+			initialEndDate: "2024-01-01",
+			initialSource: "accord-entreprise",
+			initialStartDate: "2024-01-01",
+		});
+
+		await user.click(screen.getByRole("button", { name: /suivant/i }));
+
+		expect(mutateMock).toHaveBeenCalledTimes(1);
+		expect(
+			screen.queryByText(REFERENCE_PERIOD_ORDER_MESSAGE),
+		).not.toBeInTheDocument();
+	});
+
+	it("clears the message as soon as a date changes", async () => {
+		const user = userEvent.setup();
+		renderStep2({
+			initialEndDate: "2024-01-01",
+			initialSource: "accord-entreprise",
+			initialStartDate: "2024-12-31",
+		});
+		await user.click(screen.getByRole("button", { name: /suivant/i }));
+		expect(
+			screen.getByText(REFERENCE_PERIOD_ORDER_MESSAGE),
+		).toBeInTheDocument();
+
+		fireEvent.change(screen.getByLabelText(/Date de début/), {
+			target: { value: "2024-01-01" },
+		});
+
+		expect(
+			screen.queryByText(REFERENCE_PERIOD_ORDER_MESSAGE),
+		).not.toBeInTheDocument();
 	});
 });

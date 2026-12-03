@@ -385,6 +385,8 @@ export {
 	migrateLegacyThresholds,
 	quartileImbalanceDirection,
 } from "./shared/quartile";
+// Reference period bounds (persisted civil dates, ordering)
+export { isReferencePeriodOrdered } from "./shared/referencePeriod";
 export type {
 	CompanyLocation,
 	CountyCode,
