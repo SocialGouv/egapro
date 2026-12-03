@@ -242,12 +242,7 @@ export function Step2PayGap({
 							rows={rows}
 						/>
 
-						{gipPrefillData && (
-							<PrefillSource
-								tooltipId="tooltip-source-step2"
-								year={declarationYear}
-							/>
-						)}
+						{gipPrefillData && <PrefillSource year={declarationYear} />}
 
 						<FieldErrorAlert
 							errors={fieldErrors}

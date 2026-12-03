@@ -417,10 +417,7 @@ export function Step4QuartileDistribution({
 						referenceWomen={references.annual.women}
 						sourceNote={
 							gipPrefillData ? (
-								<PrefillSource
-									tooltipId="tooltip-source-step4-annual"
-									year={declarationYear}
-								/>
+								<PrefillSource year={declarationYear} />
 							) : undefined
 						}
 						tableType="annual"
@@ -453,10 +450,7 @@ export function Step4QuartileDistribution({
 						referenceWomen={references.hourly.women}
 						sourceNote={
 							gipPrefillData ? (
-								<PrefillSource
-									tooltipId="tooltip-source-step4-hourly"
-									year={declarationYear}
-								/>
+								<PrefillSource year={declarationYear} />
 							) : undefined
 						}
 						tableType="hourly"

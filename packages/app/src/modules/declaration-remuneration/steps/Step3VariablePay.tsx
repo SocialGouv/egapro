@@ -361,12 +361,7 @@ export function Step3VariablePay({
 							rows={rows}
 						/>
 
-						{gipPrefillData && (
-							<PrefillSource
-								tooltipId="tooltip-source-step3-paygap"
-								year={declarationYear}
-							/>
-						)}
+						{gipPrefillData && <PrefillSource year={declarationYear} />}
 
 						<FieldErrorAlert
 							errors={payGapErrors}
@@ -514,12 +509,7 @@ export function Step3VariablePay({
 							</div>
 						</div>
 
-						{gipPrefillData && (
-							<PrefillSource
-								tooltipId="tooltip-source-step3"
-								year={declarationYear}
-							/>
-						)}
+						{gipPrefillData && <PrefillSource year={declarationYear} />}
 
 						<FieldErrorAlert
 							errors={benefErrors}
