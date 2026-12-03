@@ -226,7 +226,10 @@ describe("DraftLoadingGate", () => {
 			<SecondDeclarationStep2Form
 				declarationSiren="123456789"
 				declarationYear={2026}
+				firstDeclarationPathChoice="corrective_action"
 				initialFirstDeclarationCategories={[]}
+				lastTransmission={null}
+				secondDeclarationPathChoice={null}
 				status="corrective_actions_chosen"
 			/>,
 		);
@@ -241,8 +244,10 @@ describe("DraftLoadingGate", () => {
 				declarationSiren="123456789"
 				declarationYear={2026}
 				existingFile={null}
+				isClosedDemarche={false}
 				jointEvaluationDeadline={new Date("2026-05-01")}
 				jointEvaluationRound={1}
+				writable
 			/>,
 		);
 		expect(container).toBeTruthy();

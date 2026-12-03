@@ -48,6 +48,8 @@ describe("audit-cleanup.mjs (integration)", () => {
 		if (!sql) return;
 		await sql`DELETE FROM app_admin_impersonation_event WHERE admin_user_id = ${ADMIN_ID}`;
 		await sql`DELETE FROM audit.action_log`;
+		await sql`DELETE FROM app_health_incident WHERE probe_key LIKE 'audit-cleanup-test-%'`;
+		await sql`DELETE FROM app_health_probe WHERE key LIKE 'audit-cleanup-test-%'`;
 		await sql`DELETE FROM app_company WHERE siren = ${SIREN}`;
 		await sql`DELETE FROM app_user WHERE id = ${ADMIN_ID}`;
 		await sql.end();
@@ -56,6 +58,8 @@ describe("audit-cleanup.mjs (integration)", () => {
 	beforeEach(async () => {
 		await sql`DELETE FROM app_admin_impersonation_event WHERE admin_user_id = ${ADMIN_ID}`;
 		await sql`DELETE FROM audit.action_log`;
+		await sql`DELETE FROM app_health_incident WHERE probe_key LIKE 'audit-cleanup-test-%'`;
+		await sql`DELETE FROM app_health_probe WHERE key LIKE 'audit-cleanup-test-%'`;
 	});
 
 	async function insertImpersonation(startedAt: Date, stoppedAt?: Date) {
@@ -66,6 +70,28 @@ describe("audit-cleanup.mjs (integration)", () => {
 			VALUES (
 				${crypto.randomUUID()}, ${ADMIN_ID}, ${SIREN},
 				${startedAt}, ${stoppedAt ?? null}
+			)
+		`;
+	}
+
+	async function insertIncident(key: string, endedAt: Date | null) {
+		await sql`
+			INSERT INTO app_health_probe (
+				key, label, criticality, kind, status, checked_at, changed_at
+			)
+			VALUES (
+				${key}, 'Sonde de test', 'low', 'internal', 'operational',
+				now(), now()
+			)
+			ON CONFLICT (key) DO NOTHING
+		`;
+		await sql`
+			INSERT INTO app_health_incident (
+				id, probe_key, from_status, to_status, started_at, ended_at
+			)
+			VALUES (
+				${crypto.randomUUID()}, ${key}, 'operational', 'unavailable',
+				${new Date("2024-01-01T00:00:00Z")}, ${endedAt}
 			)
 		`;
 	}
@@ -114,6 +140,7 @@ describe("audit-cleanup.mjs (integration)", () => {
 			deletedShort: 0,
 			deletedLong: 0,
 			deletedImpersonation: 0,
+			deletedIncidents: 0,
 			deletedTotal: 0,
 		});
 		expect(await countWhere("system.audit_cleanup")).toBe(1);
@@ -231,6 +258,7 @@ describe("audit-cleanup.mjs (integration)", () => {
 			deletedShort: 1,
 			deletedLong: 1,
 			deletedImpersonation: 0,
+			deletedIncidents: 0,
 			deletedTotal: 2,
 		});
 	});
@@ -282,6 +310,40 @@ describe("audit-cleanup.mjs (integration)", () => {
 		expect(remaining[0]?.started_at.toISOString()).toBe(
 			"2025-12-12T00:00:00.000Z",
 		);
+	});
+
+	it("expires closed supervision incidents and keeps open ones", async () => {
+		const now = new Date("2026-01-01T00:00:00Z");
+		// Closed more than 365 d ago → deleted.
+		await insertIncident(
+			"audit-cleanup-test-old",
+			new Date("2024-06-01T00:00:00Z"),
+		);
+		// Closed recently → kept.
+		await insertIncident(
+			"audit-cleanup-test-recent",
+			new Date("2025-12-01T00:00:00Z"),
+		);
+		// Never recovered → kept, whatever its age.
+		await insertIncident("audit-cleanup-test-open", null);
+
+		const result = await runAuditCleanup({
+			sql,
+			shortRetentionDays: 180,
+			longRetentionDays: 365,
+			now,
+		});
+
+		expect(result.deletedIncidents).toBe(1);
+		const remaining = await sql<[{ probe_key: string }]>`
+			SELECT probe_key FROM app_health_incident
+			WHERE probe_key LIKE 'audit-cleanup-test-%'
+			ORDER BY probe_key
+		`;
+		expect(remaining.map((row) => row.probe_key)).toEqual([
+			"audit-cleanup-test-open",
+			"audit-cleanup-test-recent",
+		]);
 	});
 
 	it("rolls back audit deletions when the impersonation deletion fails", async () => {
@@ -361,10 +423,12 @@ describe("audit-cleanup.mjs (integration)", () => {
 			deletedShort: 1,
 			deletedLong: 1,
 			deletedImpersonation: 1,
+			deletedIncidents: 0,
 			deletedTotal: 3,
 			shortRetentionDays: 180,
 			longRetentionDays: 365,
 			impersonationRetentionDays: 365,
+			healthIncidentRetentionDays: 365,
 		});
 	});
 

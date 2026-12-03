@@ -8,10 +8,11 @@ La fiche entreprise présente ces deux familles dans deux onglets, `Rémunérati
 
 - interface : `/index-egapro/recherche` ;
 - export filtrable des indicateurs de rémunération : `/api/public/declarations/export?format=json|csv|xlsx` ;
+- export filtrable des indicateurs de représentation : `/api/public/representations/export?format=csv|xlsx` ;
 - documentation OpenAPI : `/api/public/docs` et `/api/public/openapi.json` ;
 - flux RSS : `/index-egapro/actualites.xml`.
 
-La représentation équilibrée n'est exposée par aucune API publique : elle se consulte sur la fiche entreprise et sur data.gouv.fr. Les jeux de données complets sont publiés sur data.gouv.fr : [index égalité professionnelle](https://www.data.gouv.fr/datasets/index-egalite-professionnelle-f-h-des-entreprises-de-50-salaries-ou-plus) et [représentation équilibrée](https://www.data.gouv.fr/datasets/representation-equilibree-f-h-dans-les-postes-de-direction-des-grandes-entreprises).
+La représentation équilibrée est exposée par l'export `/api/public/representations/export` (CSV par défaut, Excel sur demande, jamais de JSON) et se consulte sur la fiche entreprise. Les jeux de données complets sont publiés sur data.gouv.fr : [index égalité professionnelle](https://www.data.gouv.fr/datasets/index-egalite-professionnelle-f-h-des-entreprises-de-50-salaries-ou-plus) et [représentation équilibrée](https://www.data.gouv.fr/datasets/representation-equilibree-f-h-dans-les-postes-de-direction-des-grandes-entreprises).
 
 Les facettes `region`, `departement` et `naf` sont répétables — `?region=11&region=84` filtre sur l'une ou l'autre — et acceptent toujours la forme scalaire historique. `workforceRanges` filtre sur les tranches d'effectif de l'observatoire (`<50`, `50-99`, `100-249`, `250-999`, `1000+`), plusieurs tranches étant elles aussi combinées en « ou ».
 
@@ -38,6 +39,8 @@ pnpm db:seed-observatory -- --clean
 ```
 
 Les review apps éphémères de branche utilisent l'environnement `dev` : un Job Helm post-déploiement y exécute automatiquement le même seed, de façon idempotente. Le seed reste désactivé par défaut dans les valeurs communes et n'est donc pas exécuté en préproduction ou en production.
+
+Les seeds de démonstration ne sont légitimes que sur les environnements construits en `dev` : le poste local, les review apps éphémères et les environnements persistants `rgaa-persist`, `perf-persist` et `recette-persist`. Les trois scripts (`db:seed-observatory`, `db:seed-rgaa-history`, `db:seed-stats`) refusent de s'exécuter lorsque `NEXT_PUBLIC_EGAPRO_ENV` vaut autre chose que `dev` : ils s'arrêtent avant toute connexion, sans écrire, y compris en mode `--clean`. La variable est absente sur un poste local (comportement inchangé) et vaut `dev` dans le Job Helm des environnements `dev` ; les images `preprod` et `prod` n'embarquent ni le script de démonstration de l'Observatoire, ni le CSV du GIP mocké ([#4354](https://github.com/SocialGouv/egapro/issues/4354)).
 
 ## Historique des SIREN de l'audit RGAA
 

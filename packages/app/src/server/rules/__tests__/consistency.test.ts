@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { RulesSchema } from "../schema";
+import { EVENT_TYPES, RulesSchema } from "../schema";
 import rawV20271 from "../v2027.1.json";
 
 describe("v2027.1.json — structural consistency", () => {
@@ -76,21 +76,20 @@ describe("v2027.1.json — structural consistency", () => {
 	});
 
 	it("every event type emitted by a transition is one of the allowed types", () => {
-		const allowedTypes = new Set([
-			"submit",
-			"path_choice",
-			"second_declaration_submit",
-			"joint_evaluation_submit",
-			"cse_opinion_submit",
-			"cancel",
-			"demarche_complete",
-			"formal_notice_joint_evaluation_submit",
-		]);
+		const allowedTypes = new Set<string>(EVENT_TYPES);
 		for (const t of rules.transitions) {
 			for (const event of t.events) {
 				expect(
 					allowedTypes.has(event.type),
 					`transition "${t.id}" emits unknown event type "${event.type}"`,
+				).toBe(true);
+			}
+		}
+		for (const revision of rules.choiceRevisions ?? []) {
+			for (const event of revision.events ?? []) {
+				expect(
+					allowedTypes.has(event.type),
+					`choice revision "${revision.id}" emits unknown event type "${event.type}"`,
 				).toBe(true);
 			}
 		}
@@ -150,12 +149,18 @@ describe("v2027.1.json — structural consistency", () => {
 			rules.states.some((s) => s.terminal === true) ||
 			(() => {
 				const toStates = new Set(rules.transitions.map((t) => t.to));
-				// Terminal = reachable and with no transition leaving it for a
-				// *different* state. A self-loop (e.g. a re-submittable CSE deposit
-				// looping on demarche_completed) does not disqualify it.
+				// Terminal = reachable and with no *advertisable* transition leaving it
+				// for a different state. A self-loop (e.g. a re-submittable CSE deposit
+				// looping on demarche_completed) does not disqualify it, and neither
+				// does a non-advertisable escape hatch (re-submitting the last
+				// transmission of a closed démarche, epic #5128): the user cannot pick
+				// it from the funnel graph.
 				return [...toStates].some(
 					(id) =>
-						!rules.transitions.some((t) => t.from.includes(id) && t.to !== id),
+						!rules.transitions.some(
+							(t) =>
+								t.advertisable !== false && t.from.includes(id) && t.to !== id,
+						),
 				);
 			})();
 		expect(hasTerminal).toBe(true);

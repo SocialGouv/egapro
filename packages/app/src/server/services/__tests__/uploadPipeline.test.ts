@@ -1,16 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DeclarationFsmStatus, LastTransmission } from "~/modules/domain";
 
 const mocks = vi.hoisted(() => ({
 	handleStreamingUpload: vi.fn(),
 	deleteFile: vi.fn(),
 	dbSelect: vi.fn(),
 	dbTransaction: vi.fn(),
+	dbUpdate: vi.fn(),
 	getRequiredContentTypes: vi.fn(),
 	isFormalNoticeAvailableFor: vi.fn(),
+	loadLastTransmission: vi.fn(),
 }));
 
 vi.mock("../fileUpload", () => ({
 	handleStreamingUpload: mocks.handleStreamingUpload,
+}));
+
+vi.mock("~/server/api/routers/statusHistoryHelpers", () => ({
+	loadLastTransmission: mocks.loadLastTransmission,
 }));
 
 vi.mock("../cseRequiredContentTypes", () => ({
@@ -29,6 +36,7 @@ vi.mock("~/server/db", () => ({
 	db: {
 		select: mocks.dbSelect,
 		transaction: mocks.dbTransaction,
+		update: mocks.dbUpdate,
 	},
 }));
 
@@ -37,6 +45,9 @@ vi.mock("~/server/db/schema", () => ({
 		id: "declarations.id",
 		siren: "declarations.siren",
 		year: "declarations.year",
+		status: "declarations.status",
+		draft: "declarations.draft",
+		draftUpdatedAt: "declarations.draftUpdatedAt",
 	},
 	files: {
 		id: "files.id",
@@ -67,12 +78,19 @@ function createStream(): ReadableStream<Uint8Array> {
 }
 
 /**
- * Mocks the fluent select chain used by `findCurrentDeclaration` and
- * `countFilesByType`. Declaration look-up is called once (returns a single
- * row). CSE count is called zero or one time and returns a row `{ value: N }`.
+ * Mocks the fluent select chain used by `findCurrentDeclaration`,
+ * `readDeclarationStatus` and `countFilesByType`. Each `db.select()` call
+ * consumes one step, in call order.
  */
 type Step =
-	| { kind: "declaration"; id?: string }
+	| {
+			kind: "declaration";
+			id?: string;
+			status?: string;
+			draft?: unknown;
+			draftUpdatedAt?: Date | null;
+	  }
+	| { kind: "status"; value: DeclarationFsmStatus }
 	| { kind: "count"; value: number };
 
 function primeDbSelect(steps: Step[]) {
@@ -86,13 +104,23 @@ function primeDbSelect(steps: Step[]) {
 					if (step?.kind === "count") {
 						return Promise.resolve([{ value: step.value }]);
 					}
+					if (step?.kind === "status") {
+						return { limit: () => Promise.resolve([{ status: step.value }]) };
+					}
 					// Declaration lookup path chains `.orderBy().limit(1)` before
 					// await. `.limit()` is deliberately unreachable without
 					// `.orderBy()`: an unordered lookup here would resolve a
 					// different row than the lock guard, and must break loudly.
 					const rows =
 						step?.kind === "declaration" && step.id !== undefined
-							? [{ id: step.id }]
+							? [
+									{
+										id: step.id,
+										status: step.status,
+										draft: step.draft ?? null,
+										draftUpdatedAt: step.draftUpdatedAt ?? null,
+									},
+								]
 							: [];
 					return {
 						orderBy: () => ({ limit: () => Promise.resolve(rows) }),
@@ -101,6 +129,81 @@ function primeDbSelect(steps: Step[]) {
 			}),
 		};
 	});
+}
+
+/**
+ * Mocks the joint-evaluation transactions: the staging `FOR UPDATE` read of
+ * the draft (taken first), then — when the démarche is not closed at commit
+ * time — `commitFileRow`'s row lock, deposit-window re-read and existing
+ * report lookup feeding the upsert. Returns the write spies for assertions.
+ */
+function primeJointEvaluationTx(options: {
+	/** Status read by `commitFileRow` when the staging pass falls through. */
+	status: DeclarationFsmStatus;
+	/** Row returned by the staging transaction's lock; defaults to `status`. */
+	locked?: {
+		status: DeclarationFsmStatus;
+		draft?: unknown;
+		draftUpdatedAt?: Date | null;
+	};
+	existingRow?: { id: string; filePath: string }[];
+}) {
+	const insertValues = vi.fn().mockResolvedValue(undefined);
+	const insert = vi.fn().mockReturnValue({ values: insertValues });
+	const deleteWhere = vi.fn().mockResolvedValue(undefined);
+	const del = vi.fn().mockReturnValue({ where: deleteWhere });
+	const updateWhere = vi.fn().mockResolvedValue(undefined);
+	const updateSet = vi.fn().mockReturnValue({ where: updateWhere });
+	const update = vi.fn().mockReturnValue({ set: updateSet });
+	const existingRow = options.existingRow ?? [];
+	const locked = {
+		status: options.locked?.status ?? options.status,
+		draft: options.locked?.draft ?? null,
+		draftUpdatedAt: options.locked?.draftUpdatedAt ?? null,
+	};
+	const txSelect = vi
+		.fn()
+		.mockImplementation((selection: Record<string, unknown>) => {
+			// Staging lock: `{ status, draft, draftUpdatedAt }` with `.for("update")`.
+			if ("draft" in selection) {
+				return {
+					from: () => ({
+						where: () => ({
+							for: () => ({ limit: () => Promise.resolve([locked]) }),
+						}),
+					}),
+				};
+			}
+			if ("status" in selection) {
+				return {
+					from: () => ({
+						where: () => ({
+							limit: () => Promise.resolve([{ status: options.status }]),
+						}),
+					}),
+				};
+			}
+			if (selection.id === "declarations.id") {
+				return {
+					from: () => ({
+						where: () => ({
+							for: () => ({ limit: () => Promise.resolve([{ id: "decl-1" }]) }),
+						}),
+					}),
+				};
+			}
+			return {
+				from: () => ({
+					where: () => ({
+						limit: () => Promise.resolve(existingRow),
+					}),
+				}),
+			};
+		});
+	mocks.dbTransaction.mockImplementation(async (fn: (tx: unknown) => unknown) =>
+		fn({ select: txSelect, insert, delete: del, update }),
+	);
+	return { insertValues, del, updateSet };
 }
 
 describe("runUploadPipeline", () => {
@@ -114,6 +217,7 @@ describe("runUploadPipeline", () => {
 			{ declarationNumber: 2, type: "gap" },
 		]);
 		vi.clearAllMocks();
+		mocks.loadLastTransmission.mockResolvedValue(null);
 	});
 
 	const baseInput = {
@@ -219,6 +323,7 @@ describe("runUploadPipeline", () => {
 	it("propagates scan_unavailable without DB write or S3 cleanup", async () => {
 		primeDbSelect([
 			{ kind: "declaration", id: "decl-1" },
+			{ kind: "status", value: "joint_evaluation_chosen" },
 			{ kind: "count", value: 0 },
 		]);
 		mocks.handleStreamingUpload.mockResolvedValue({
@@ -318,48 +423,23 @@ describe("runUploadPipeline", () => {
 	});
 
 	it("replaces an existing joint_evaluation file and best-effort deletes the old S3 object", async () => {
-		primeDbSelect([{ kind: "declaration", id: "decl-1" }]);
+		primeDbSelect([
+			{ kind: "declaration", id: "decl-1" },
+			{ kind: "status", value: "joint_evaluation_chosen" },
+		]);
 		mocks.handleStreamingUpload.mockResolvedValue({
 			ok: true,
 			key: "123456789/2027/new-file.pdf",
 			fileId: "new-file",
 		});
 
-		const insertValues = vi.fn().mockResolvedValue(undefined);
-		const insert = vi.fn().mockReturnValue({ values: insertValues });
-		const deleteWhere = vi.fn().mockResolvedValue(undefined);
-		const del = vi.fn().mockReturnValue({ where: deleteWhere });
-		const existingRow = [
-			{ id: "old-file", filePath: "123456789/2027/old-file.pdf" },
-		];
-		// First tx.select() locks the declaration row via `.for("update").limit(1)`.
-		// Second tx.select() looks up the existing joint_evaluation file.
-		let txSelectCallCount = 0;
-		const txSelect = vi.fn().mockImplementation(() => {
-			txSelectCallCount++;
-			if (txSelectCallCount === 1) {
-				return {
-					from: () => ({
-						where: () => ({
-							for: () => ({ limit: () => Promise.resolve([{ id: "decl-1" }]) }),
-						}),
-					}),
-				};
-			}
-			return {
-				from: () => ({
-					where: () => ({
-						limit: () => Promise.resolve(existingRow),
-					}),
-				}),
-			};
+		const { insertValues, del } = primeJointEvaluationTx({
+			status: "joint_evaluation_chosen",
+			existingRow: [
+				{ id: "old-file", filePath: "123456789/2027/old-file.pdf" },
+			],
 		});
-		mocks.dbTransaction.mockImplementation(
-			async (fn: (tx: unknown) => unknown) =>
-				fn({ select: txSelect, insert, delete: del }),
-		);
 		mocks.deleteFile.mockResolvedValue(undefined);
-
 		const { runUploadPipeline } = await import("../uploadPipeline");
 		const result = await runUploadPipeline({
 			...baseInput,
@@ -376,6 +456,182 @@ describe("runUploadPipeline", () => {
 		await new Promise<void>((resolve) => setImmediate(resolve));
 		expect(mocks.deleteFile).toHaveBeenCalledWith(
 			"123456789/2027/old-file.pdf",
+		);
+	});
+
+	it("stages a joint-evaluation upload on a closed démarche instead of replacing the transmitted file", async () => {
+		primeDbSelect([
+			{
+				kind: "declaration",
+				id: "decl-1",
+				status: "demarche_completed",
+				draft: null,
+				draftUpdatedAt: null,
+			},
+			{ kind: "status", value: "demarche_completed" },
+		]);
+		mocks.handleStreamingUpload.mockResolvedValue({
+			ok: true,
+			key: "123456789/2027/staged-file.pdf",
+			fileId: "staged-file",
+		});
+		mocks.loadLastTransmission.mockResolvedValue("joint_evaluation");
+		const { insertValues, updateSet } = primeJointEvaluationTx({
+			status: "demarche_completed",
+		});
+
+		const { runUploadPipeline } = await import("../uploadPipeline");
+		const result = await runUploadPipeline({
+			...baseInput,
+			stream: createStream(),
+			flowType: "joint_evaluation",
+		});
+
+		expect(result.ok).toBe(true);
+		expect(insertValues).not.toHaveBeenCalled();
+		expect(updateSet).toHaveBeenCalledWith(
+			expect.objectContaining({
+				draft: {
+					joint: {
+						upload: expect.objectContaining({
+							fileId: "staged-file",
+							filePath: "123456789/2027/staged-file.pdf",
+						}),
+					},
+				},
+				draftUpdatedAt: expect.any(Date),
+			}),
+		);
+	});
+
+	it("merges the staged upload into the draft re-read under the row lock, not the pre-stream snapshot", async () => {
+		// The snapshot resolved before the stream has no second-declaration
+		// draft; a concurrent tab saves one while the upload streams. Merging
+		// the stale snapshot would wipe it.
+		primeDbSelect([
+			{
+				kind: "declaration",
+				id: "decl-1",
+				status: "demarche_completed",
+				draft: null,
+				draftUpdatedAt: null,
+			},
+			{ kind: "status", value: "demarche_completed" },
+		]);
+		mocks.handleStreamingUpload.mockResolvedValue({
+			ok: true,
+			key: "123456789/2027/staged-file.pdf",
+			fileId: "staged-file",
+		});
+		mocks.loadLastTransmission.mockResolvedValue("joint_evaluation");
+		const { updateSet } = primeJointEvaluationTx({
+			status: "demarche_completed",
+			locked: {
+				status: "demarche_completed",
+				draft: { second: { categories: { saved: true } } },
+				draftUpdatedAt: new Date(),
+			},
+		});
+
+		const { runUploadPipeline } = await import("../uploadPipeline");
+		await runUploadPipeline({
+			...baseInput,
+			stream: createStream(),
+			flowType: "joint_evaluation",
+		});
+
+		expect(updateSet).toHaveBeenCalledWith(
+			expect.objectContaining({
+				draft: {
+					second: { categories: { saved: true } },
+					joint: {
+						upload: expect.objectContaining({ fileId: "staged-file" }),
+					},
+				},
+			}),
+		);
+	});
+
+	it("commits the transmitted file when the démarche was re-opened during the stream", async () => {
+		// The pre-stream snapshot says `demarche_completed`, so the pipeline
+		// intended to stage. The row lock re-reads a writable status that is no
+		// longer `demarche_completed`: the démarche was re-opened meanwhile, so
+		// the upload must replace the transmitted file instead of landing in a
+		// draft nobody promotes.
+		primeDbSelect([
+			{
+				kind: "declaration",
+				id: "decl-1",
+				status: "demarche_completed",
+				draft: null,
+				draftUpdatedAt: null,
+			},
+			{ kind: "status", value: "joint_evaluation_chosen" },
+		]);
+		mocks.handleStreamingUpload.mockResolvedValue({
+			ok: true,
+			key: "123456789/2027/new-file.pdf",
+			fileId: "new-file",
+		});
+		mocks.loadLastTransmission.mockResolvedValue(null);
+		const { insertValues } = primeJointEvaluationTx({
+			status: "joint_evaluation_chosen",
+			locked: { status: "joint_evaluation_chosen" },
+		});
+
+		const { runUploadPipeline } = await import("../uploadPipeline");
+		const result = await runUploadPipeline({
+			...baseInput,
+			stream: createStream(),
+			flowType: "joint_evaluation",
+		});
+
+		expect(result).toEqual({
+			ok: true,
+			fileId: "new-file",
+			fileName: "avis-cse.pdf",
+			filePath: "123456789/2027/new-file.pdf",
+		});
+		expect(insertValues).toHaveBeenCalledWith(
+			expect.objectContaining({ type: "joint_evaluation" }),
+		);
+	});
+
+	it("refuses the joint evaluation deposit when the CSE opinion landed during the stream", async () => {
+		primeDbSelect([
+			{ kind: "declaration", id: "decl-1" },
+			{ kind: "status", value: "joint_evaluation_chosen" },
+		]);
+		mocks.handleStreamingUpload.mockResolvedValue({
+			ok: true,
+			key: "123456789/2027/new-file.pdf",
+			fileId: "new-file",
+		});
+		// Open before the stream, closed once the staging lock re-reads it.
+		mocks.loadLastTransmission
+			.mockResolvedValueOnce("joint_evaluation")
+			.mockResolvedValueOnce("cse_opinion");
+		const { insertValues } = primeJointEvaluationTx({
+			status: "demarche_completed",
+		});
+		mocks.deleteFile.mockResolvedValue(undefined);
+
+		const { runUploadPipeline } = await import("../uploadPipeline");
+		const result = await runUploadPipeline({
+			...baseInput,
+			stream: createStream(),
+			flowType: "joint_evaluation",
+		});
+
+		expect(result).toEqual({
+			ok: false,
+			reason: "joint_evaluation_unavailable",
+			error: expect.stringContaining("n'est pas ouvert"),
+			s3Cleanup: "ok",
+		});
+		expect(insertValues).not.toHaveBeenCalled();
+		expect(mocks.deleteFile).toHaveBeenCalledWith(
+			"123456789/2027/new-file.pdf",
 		);
 	});
 
@@ -747,7 +1003,10 @@ describe("runUploadPipeline", () => {
 		});
 
 		it("never checks the formal notice exposure for the other flows", async () => {
-			primeDbSelect([{ kind: "declaration", id: "decl-1" }]);
+			primeDbSelect([
+				{ kind: "declaration", id: "decl-1" },
+				{ kind: "status", value: "joint_evaluation_chosen" },
+			]);
 			mocks.handleStreamingUpload.mockResolvedValue({
 				ok: false,
 				reason: "scan_unavailable",
@@ -762,6 +1021,105 @@ describe("runUploadPipeline", () => {
 			});
 
 			expect(mocks.isFormalNoticeAvailableFor).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("joint evaluation deposit tied to the FSM (#4982)", () => {
+		beforeEach(() => {
+			mocks.handleStreamingUpload.mockResolvedValue({
+				ok: false,
+				reason: "scan_unavailable",
+				error: "Antivirus indisponible",
+			});
+		});
+
+		it.each<{
+			status: DeclarationFsmStatus;
+			lastTransmission: LastTransmission | null;
+			open: boolean;
+		}>([
+			{
+				status: "joint_evaluation_chosen",
+				lastTransmission: "path_choice_round_1",
+				open: true,
+			},
+			{
+				status: "revised_joint_evaluation_chosen",
+				lastTransmission: "path_choice_round_2",
+				open: true,
+			},
+			{
+				status: "awaiting_cse_opinion",
+				lastTransmission: "joint_evaluation",
+				open: true,
+			},
+			{
+				status: "awaiting_cse_opinion",
+				lastTransmission: "path_choice_round_2",
+				open: false,
+			},
+			{
+				status: "awaiting_cse_opinion",
+				lastTransmission: "cse_opinion",
+				open: false,
+			},
+			{
+				status: "demarche_completed",
+				lastTransmission: "joint_evaluation",
+				open: true,
+			},
+			{
+				status: "awaiting_compliance_path_choice",
+				lastTransmission: "first_declaration",
+				open: false,
+			},
+		])("$status / $lastTransmission: deposit $open", async ({
+			status,
+			lastTransmission,
+			open,
+		}) => {
+			primeDbSelect([
+				{ kind: "declaration", id: "decl-1" },
+				{ kind: "status", value: status },
+			]);
+			mocks.loadLastTransmission.mockResolvedValue(lastTransmission);
+
+			const { runUploadPipeline } = await import("../uploadPipeline");
+			const result = await runUploadPipeline({
+				...baseInput,
+				stream: createStream(),
+				flowType: "joint_evaluation",
+			});
+
+			if (open) {
+				// The guard let it through: the stream (mocked to fail) ran.
+				expect(result).toMatchObject({ reason: "scan_unavailable" });
+				expect(mocks.handleStreamingUpload).toHaveBeenCalledTimes(1);
+				return;
+			}
+
+			expect(result).toEqual({
+				ok: false,
+				reason: "joint_evaluation_unavailable",
+				error: expect.stringContaining("n'est pas ouvert"),
+			});
+			expect(mocks.handleStreamingUpload).not.toHaveBeenCalled();
+		});
+
+		it("leaves the formal notice flow untouched by the deposit guard", async () => {
+			primeDbSelect([{ kind: "declaration", id: "decl-1" }]);
+			mocks.isFormalNoticeAvailableFor.mockResolvedValue(true);
+			mocks.loadLastTransmission.mockResolvedValue("cse_opinion");
+
+			const { runUploadPipeline } = await import("../uploadPipeline");
+			const result = await runUploadPipeline({
+				...baseInput,
+				stream: createStream(),
+				flowType: "formal_notice_joint_evaluation",
+			});
+
+			expect(result).toMatchObject({ reason: "scan_unavailable" });
+			expect(mocks.loadLastTransmission).not.toHaveBeenCalled();
 		});
 	});
 });
