@@ -18,7 +18,7 @@ BASE=$(jq -r .baseRefName "$OUT/pr.json"); HEAD=$(jq -r .headRefOid "$OUT/pr.jso
 ## 2. Pré-contrôle de base
 
 ```bash
-git fetch -q origin "pull/$PR/head:refs/remotes/origin/pr/$PR" "$BASE"
+git fetch -q origin "+pull/$PR/head:refs/remotes/origin/pr/$PR" "$BASE"
 git cherry "origin/$BASE" "origin/pr/$PR"                          # « - » : commit déjà présent dans la base
 git merge-tree --write-tree "origin/$BASE" "origin/pr/$PR" > "$OUT/merge"; echo "merge-tree: $?"   # 1 = conflit
 git diff --stat "origin/$BASE" "$(head -1 "$OUT/merge")" | tail -1   # ce que la PR apporterait vraiment
@@ -43,7 +43,7 @@ test -f packages/app/.env.local || bash scripts/setup-worktree.sh <index libre>
 pnpm install --frozen-lockfile
 ```
 
-`<index libre>` : même règle que l'étape 2 du mode pr ([SKILL.md](../SKILL.md)). La ref `refs/remotes/origin/pr/<n>` vient de `pull/<n>/head` : elle marche aussi pour une PR de fork et pour dependabot.
+`<index libre>` : même règle que l'étape 2 du mode pr ([SKILL.md](../SKILL.md)). La ref `refs/remotes/origin/pr/<n>` vient de `pull/<n>/head` : elle marche aussi pour une PR de fork et pour dependabot. Le `+` force sa mise à jour : sans lui, un rebase ou un force-push de la PR (réexécution du verdict, ou nettoyage de l'étape 9 sauté) fait rejeter le `fetch` entier, `$BASE` compris.
 
 Nettoyage, à la fin et sur tout chemin d'arrêt (erreur comprise) :
 
@@ -167,7 +167,7 @@ jq -n --arg commit "$HEAD" --arg event "$EVENT" --rawfile body "$OUT/body.md" --
     comments: [$c[0][] | {path, line, side: "RIGHT", body}
                + (if .start_line then {start_line, start_side: "RIGHT"} else {} end)]}' > "$OUT/review.json"
 
-test "$(gh pr view "$PR" --json headRefOid -q .headRefOid)" = "$HEAD" || echo "HEAD MOVED"   # bougé → reprendre à l'étape 3
+test "$(gh pr view "$PR" --json headRefOid -q .headRefOid)" = "$HEAD" || { echo "HEAD MOVED — reprendre à l'étape 3" >&2; exit 1; }   # bougé → la commande échoue, rien n'est publié
 REVIEW_ID=$(gh api "repos/SocialGouv/egapro/pulls/$PR/reviews" --input "$OUT/review.json" -q .id)
 ```
 
