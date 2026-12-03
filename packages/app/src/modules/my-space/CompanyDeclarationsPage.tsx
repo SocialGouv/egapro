@@ -27,7 +27,6 @@ import type {
 	DeclarationItem,
 	LockHolderDisplay,
 } from "./types";
-import { WelcomeBanner } from "./WelcomeBanner";
 
 type Props = {
 	campaignDeadlines: CampaignDeadlines;
@@ -110,7 +109,6 @@ export function CompanyDeclarationsPage({
 
 	return (
 		<main id="content" tabIndex={-1}>
-			<WelcomeBanner />
 			<CompanyInfoBanner
 				company={company}
 				cseAnswer={cseAnswer}
