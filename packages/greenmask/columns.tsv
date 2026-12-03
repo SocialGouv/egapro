@@ -1,0 +1,401 @@
+# Anonymisation decision for every column of the egapro V2 database.
+# Checked by bin/check-coverage.sh: a column of the exported schemas (public, audit, drizzle)
+# missing from this file fails CI and the dump. Extension tables and other schemas are not
+# exported. The justification column is written in French for the DPO / RSSI review it awaits.
+#
+# Treatments:
+#   masked     rewritten during the dump by a transformer of greenmask.yml
+#   excluded   table copied empty (exclude-table-data of greenmask.yml)
+#   public     published, or from a public register (SIREN, SIRENE directory): copied as is
+#   technical  identifier, date, status or aggregate value without personal data: copied as is
+#
+# column	treatment	justification
+audit.action_log.action	excluded	journal d'audit : emails, adresses IP, user-agent, métadonnées
+audit.action_log.category	excluded	journal d'audit : emails, adresses IP, user-agent, métadonnées
+audit.action_log.created_at	excluded	journal d'audit : emails, adresses IP, user-agent, métadonnées
+audit.action_log.duration_ms	excluded	journal d'audit : emails, adresses IP, user-agent, métadonnées
+audit.action_log.error_message	excluded	journal d'audit : emails, adresses IP, user-agent, métadonnées
+audit.action_log.id	excluded	journal d'audit : emails, adresses IP, user-agent, métadonnées
+audit.action_log.ip_address	excluded	journal d'audit : emails, adresses IP, user-agent, métadonnées
+audit.action_log.metadata	excluded	journal d'audit : emails, adresses IP, user-agent, métadonnées
+audit.action_log.resource_id	excluded	journal d'audit : emails, adresses IP, user-agent, métadonnées
+audit.action_log.resource_type	excluded	journal d'audit : emails, adresses IP, user-agent, métadonnées
+audit.action_log.siren	excluded	journal d'audit : emails, adresses IP, user-agent, métadonnées
+audit.action_log.status	excluded	journal d'audit : emails, adresses IP, user-agent, métadonnées
+audit.action_log.user_agent	excluded	journal d'audit : emails, adresses IP, user-agent, métadonnées
+audit.action_log.user_email	excluded	journal d'audit : emails, adresses IP, user-agent, métadonnées
+audit.action_log.user_id	excluded	journal d'audit : emails, adresses IP, user-agent, métadonnées
+drizzle.__drizzle_migrations.created_at	technical	journal des migrations Drizzle, nécessaire à pnpm db:migrate
+drizzle.__drizzle_migrations.hash	technical	journal des migrations Drizzle, nécessaire à pnpm db:migrate
+drizzle.__drizzle_migrations.id	technical	journal des migrations Drizzle, nécessaire à pnpm db:migrate
+public.app_admin_impersonation_event.admin_user_id	technical	identifiant technique (UUID)
+public.app_admin_impersonation_event.id	technical	identifiant technique (UUID)
+public.app_admin_impersonation_event.siren	public	SIREN
+public.app_admin_impersonation_event.started_at	technical	date technique ou de campagne
+public.app_admin_impersonation_event.stopped_at	technical	date technique ou de campagne
+public.app_campaign_deadline.campaign_start_date	technical	date technique ou de campagne
+public.app_campaign_deadline.decl1_joint_evaluation_deadline	technical	date technique ou de campagne
+public.app_campaign_deadline.decl1_justification_deadline	technical	date technique ou de campagne
+public.app_campaign_deadline.decl1_modification_deadline	technical	date technique ou de campagne
+public.app_campaign_deadline.decl2_cse_opinion_deadline	technical	date technique ou de campagne
+public.app_campaign_deadline.decl2_joint_evaluation_deadline	technical	date technique ou de campagne
+public.app_campaign_deadline.decl2_justification_deadline	technical	date technique ou de campagne
+public.app_campaign_deadline.decl2_modification_deadline	technical	date technique ou de campagne
+public.app_campaign_deadline.gip_publication_date	technical	date technique ou de campagne
+public.app_campaign_deadline.path_choice_deadline	technical	date technique ou de campagne
+public.app_campaign_deadline.path_choice_round1_deadline	technical	date technique ou de campagne
+public.app_campaign_deadline.public_data_release_date	technical	date technique ou de campagne
+public.app_campaign_deadline.year	public	année des indicateurs
+public.app_company.address	public	entreprise issue du répertoire SIRENE public
+public.app_company.city	public	entreprise issue du répertoire SIRENE public
+public.app_company.country_code	public	entreprise issue du répertoire SIRENE public
+public.app_company.country_label	public	entreprise issue du répertoire SIRENE public
+public.app_company.created_at	public	entreprise issue du répertoire SIRENE public
+public.app_company.department_code	public	entreprise issue du répertoire SIRENE public
+public.app_company.department_label	public	entreprise issue du répertoire SIRENE public
+public.app_company.has_cse	public	entreprise issue du répertoire SIRENE public
+public.app_company.naf_code	public	entreprise issue du répertoire SIRENE public
+public.app_company.naf_label	public	entreprise issue du répertoire SIRENE public
+public.app_company.name	public	entreprise issue du répertoire SIRENE public
+public.app_company.region_code	public	entreprise issue du répertoire SIRENE public
+public.app_company.region	public	entreprise issue du répertoire SIRENE public
+public.app_company.siren	public	SIREN
+public.app_company.statut_diffusion	public	entreprise issue du répertoire SIRENE public
+public.app_company.updated_at	public	entreprise issue du répertoire SIRENE public
+public.app_company.workforce	public	entreprise issue du répertoire SIRENE public
+public.app_cse_opinion.created_at	technical	date technique ou de campagne
+public.app_cse_opinion.declaration_id	technical	identifiant technique (UUID)
+public.app_cse_opinion.declaration_number	technical	avis du CSE déclaré (sens, date), sans donnée personnelle
+public.app_cse_opinion.gap_consulted	technical	avis du CSE déclaré (sens, date), sans donnée personnelle
+public.app_cse_opinion.id	technical	identifiant technique (UUID)
+public.app_cse_opinion.opinion_date	technical	date technique ou de campagne
+public.app_cse_opinion.opinion	technical	avis du CSE déclaré (sens, date), sans donnée personnelle
+public.app_cse_opinion.type	technical	avis du CSE déclaré (sens, date), sans donnée personnelle
+public.app_cse_opinion.updated_at	technical	date technique ou de campagne
+public.app_cse_opinion_file.created_at	technical	date technique ou de campagne
+public.app_cse_opinion_file.declaration_id	technical	identifiant technique (UUID)
+public.app_cse_opinion_file.declaration_number	technical	rattachement d'un fichier à un avis du CSE
+public.app_cse_opinion_file.file_id	technical	identifiant technique (UUID)
+public.app_cse_opinion_file.id	technical	identifiant technique (UUID)
+public.app_cse_opinion_file.type	technical	rattachement d'un fichier à un avis du CSE
+public.app_cse_opinion_file.updated_at	technical	date technique ou de campagne
+public.app_declaration.annual_quartile1_proportion_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.annual_quartile1_proportion_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.annual_quartile2_proportion_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.annual_quartile2_proportion_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.annual_quartile3_proportion_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.annual_quartile3_proportion_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.annual_quartile4_proportion_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.annual_quartile4_proportion_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.cancelled_at	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.category_score	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.created_at	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.cse_opinion_draft_updated_at	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.cse_required	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.current_step	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.declarant_id	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.draft_updated_at	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.draft	technical	brouillon du formulaire : valeurs d'indicateurs et libellés de catégories, sans champ personnel
+public.app_declaration.first_declaration_gap_justification	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.first_declaration_path_choice	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.global_annual_mean_gap	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.global_annual_median_gap	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.global_hourly_mean_gap	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.global_hourly_median_gap	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.has_cse	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.hourly_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.hourly_quartile1_proportion_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.hourly_quartile1_proportion_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.hourly_quartile2_proportion_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.hourly_quartile2_proportion_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.hourly_quartile3_proportion_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.hourly_quartile3_proportion_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.hourly_quartile4_proportion_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.hourly_quartile4_proportion_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.hourly_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.id	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_a_annual_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_a_annual_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_a_hourly_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_a_hourly_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_b_annual_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_b_annual_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_b_hourly_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_b_hourly_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_c_annual_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_c_annual_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_c_hourly_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_c_hourly_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_d_annual_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_d_annual_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_d_hourly_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_d_hourly_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_e_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_e_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_annual_men1	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_annual_men2	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_annual_men3	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_annual_men4	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_annual_threshold1	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_annual_threshold2	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_annual_threshold3	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_annual_women1	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_annual_women2	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_annual_women3	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_annual_women4	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_hourly_men1	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_hourly_men2	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_hourly_men3	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_hourly_men4	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_hourly_threshold1	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_hourly_threshold2	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_hourly_threshold3	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_hourly_women1	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_hourly_women2	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_hourly_women3	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.indicator_f_hourly_women4	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.quartile_score	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.remuneration_score	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.rules_version	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.second_decl_reference_period_end	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.second_decl_reference_period_start	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.second_declaration_gap_justification	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.second_declaration_path_choice	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.second_declaration_step	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.siren	public	SIREN
+public.app_declaration.status	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.total_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.total_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.updated_at	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.variable_annual_mean_gap	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.variable_annual_median_gap	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.variable_hourly_mean_gap	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.variable_hourly_median_gap	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.variable_proportion_men	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.variable_proportion_women	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.variable_remuneration_score	technical	valeurs déclarées agrégées et suivi de la démarche, sans donnée personnelle
+public.app_declaration.year	public	année des indicateurs
+public.app_declaration_lock.declaration_id	technical	identifiant technique (UUID)
+public.app_declaration_lock.expires_at	technical	date technique ou de campagne
+public.app_declaration_lock.id	technical	identifiant technique (UUID)
+public.app_declaration_lock.last_heartbeat_at	technical	date technique ou de campagne
+public.app_declaration_lock.locked_at	technical	date technique ou de campagne
+public.app_declaration_lock.locked_by_user_id	technical	identifiant technique (UUID)
+public.app_declaration_status_history.actor_user_id	technical	identifiant technique (UUID)
+public.app_declaration_status_history.created_at	technical	date technique ou de campagne
+public.app_declaration_status_history.declaration_id	technical	identifiant technique (UUID)
+public.app_declaration_status_history.event_type	technical	historique des statuts de la démarche
+public.app_declaration_status_history.id	technical	identifiant technique (UUID)
+public.app_declaration_status_history.round	technical	historique des statuts de la démarche
+public.app_declaration_status_history.value	technical	historique des statuts de la démarche
+public.app_employee_category.annual_base_men	technical	rémunérations agrégées par catégorie d'emplois
+public.app_employee_category.annual_base_women	technical	rémunérations agrégées par catégorie d'emplois
+public.app_employee_category.annual_variable_men	technical	rémunérations agrégées par catégorie d'emplois
+public.app_employee_category.annual_variable_women	technical	rémunérations agrégées par catégorie d'emplois
+public.app_employee_category.created_at	technical	rémunérations agrégées par catégorie d'emplois
+public.app_employee_category.declaration_type	technical	rémunérations agrégées par catégorie d'emplois
+public.app_employee_category.hourly_base_men	technical	rémunérations agrégées par catégorie d'emplois
+public.app_employee_category.hourly_base_women	technical	rémunérations agrégées par catégorie d'emplois
+public.app_employee_category.hourly_men_count	technical	rémunérations agrégées par catégorie d'emplois
+public.app_employee_category.hourly_variable_men	technical	rémunérations agrégées par catégorie d'emplois
+public.app_employee_category.hourly_variable_women	technical	rémunérations agrégées par catégorie d'emplois
+public.app_employee_category.hourly_women_count	technical	rémunérations agrégées par catégorie d'emplois
+public.app_employee_category.id	technical	rémunérations agrégées par catégorie d'emplois
+public.app_employee_category.job_category_id	technical	rémunérations agrégées par catégorie d'emplois
+public.app_employee_category.men_count	technical	rémunérations agrégées par catégorie d'emplois
+public.app_employee_category.updated_at	technical	rémunérations agrégées par catégorie d'emplois
+public.app_employee_category.women_count	technical	rémunérations agrégées par catégorie d'emplois
+public.app_export.created_at	technical	date technique ou de campagne
+public.app_export.file_name	technical	métadonnées d'un export généré par l'application
+public.app_export.generated_at	technical	date technique ou de campagne
+public.app_export.id	technical	identifiant technique (UUID)
+public.app_export.row_count	technical	métadonnées d'un export généré par l'application
+public.app_export.s3_key	technical	métadonnées d'un export généré par l'application
+public.app_export.version	technical	métadonnées d'un export généré par l'application
+public.app_export.year	public	année des indicateurs
+public.app_file.created_at	technical	date technique ou de campagne
+public.app_file.declaration_id	technical	identifiant technique (UUID)
+public.app_file.file_name	masked	nom du fichier déposé, peut contenir un nom de personne
+public.app_file.file_path	masked	clé S3, reprend le nom du fichier déposé
+public.app_file.id	technical	identifiant technique (UUID)
+public.app_file.type	technical	métadonnées du fichier déposé
+public.app_file.uploaded_at	technical	date technique ou de campagne
+public.app_gip_mds_data.annual_quartile1_men_count	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile1_proportion_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile1_proportion_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile1_women_count	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile2_men_count	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile2_proportion_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile2_proportion_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile2_women_count	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile3_men_count	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile3_proportion_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile3_proportion_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile3_women_count	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile4_men_count	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile4_proportion_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile4_proportion_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile4_women_count	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile_threshold1	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile_threshold2	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.annual_quartile_threshold3	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.confidence_exotic_contracts	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.confidence_extreme_rate	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.confidence_extreme_remuneration	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.confidence_fp_ratio	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.confidence_index	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.confidence_long_sick_leave	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.confidence_long_suspensions	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.confidence_multi_year	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.confidence_no_end_suspensions	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.confidence_no_sick_leave	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.confidence_quota0	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.confidence_quota250	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.confidence_sick_leave_ratio	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.confidence_suspension_ratio	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.confidence_unit_measure	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.global_annual_mean_gap	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.global_annual_mean_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.global_annual_mean_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.global_annual_median_gap	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.global_annual_median_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.global_annual_median_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.global_hourly_mean_gap	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.global_hourly_mean_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.global_hourly_mean_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.global_hourly_median_gap	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.global_hourly_median_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.global_hourly_median_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile1_men_count	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile1_proportion_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile1_proportion_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile1_women_count	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile2_men_count	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile2_proportion_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile2_proportion_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile2_women_count	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile3_men_count	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile3_proportion_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile3_proportion_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile3_women_count	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile4_men_count	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile4_proportion_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile4_proportion_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile4_women_count	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile_threshold1	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile_threshold2	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.hourly_quartile_threshold3	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.imported_at	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.men_count_annual_global	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.men_count_annual_variable	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.men_count_hourly_global	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.period_end	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.period_start	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.siren	public	SIREN
+public.app_gip_mds_data.variable_annual_mean_gap	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.variable_annual_mean_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.variable_annual_mean_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.variable_annual_median_gap	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.variable_annual_median_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.variable_annual_median_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.variable_hourly_mean_gap	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.variable_hourly_mean_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.variable_hourly_mean_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.variable_hourly_median_gap	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.variable_hourly_median_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.variable_hourly_median_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.variable_proportion_men	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.variable_proportion_women	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.women_count_annual_global	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.women_count_annual_variable	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.women_count_hourly_global	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.workforce_ema	technical	indicateurs agrégés issus du GIP-MDS, sans donnée personnelle
+public.app_gip_mds_data.year	public	année des indicateurs
+public.app_global_setting.declaration_lock_timeout_minutes	technical	réglage global de l'application
+public.app_global_setting.id	technical	identifiant technique (UUID)
+public.app_global_setting.updated_at	technical	date technique ou de campagne
+public.app_global_setting.updated_by	technical	date technique ou de campagne
+public.app_health_incident.ended_at	technical	date technique ou de campagne
+public.app_health_incident.from_status	technical	incident de supervision, sans donnée personnelle
+public.app_health_incident.id	technical	identifiant technique (UUID)
+public.app_health_incident.last_error	technical	incident de supervision, sans donnée personnelle
+public.app_health_incident.probe_key	technical	incident de supervision, sans donnée personnelle
+public.app_health_incident.started_at	technical	date technique ou de campagne
+public.app_health_incident.to_status	technical	incident de supervision, sans donnée personnelle
+public.app_health_probe.changed_at	technical	date technique ou de campagne
+public.app_health_probe.checked_at	technical	date technique ou de campagne
+public.app_health_probe.consecutive_failures	technical	état des sondes de supervision, sans donnée personnelle
+public.app_health_probe.criticality	technical	état des sondes de supervision, sans donnée personnelle
+public.app_health_probe.interval_seconds	technical	état des sondes de supervision, sans donnée personnelle
+public.app_health_probe.key	technical	état des sondes de supervision, sans donnée personnelle
+public.app_health_probe.kind	technical	état des sondes de supervision, sans donnée personnelle
+public.app_health_probe.label	technical	état des sondes de supervision, sans donnée personnelle
+public.app_health_probe.last_error	technical	état des sondes de supervision, sans donnée personnelle
+public.app_health_probe.last_failure_at	technical	date technique ou de campagne
+public.app_health_probe.last_success_at	technical	date technique ou de campagne
+public.app_health_probe.latency_ms	technical	état des sondes de supervision, sans donnée personnelle
+public.app_health_probe.next_expected_at	technical	date technique ou de campagne
+public.app_health_probe.status	technical	état des sondes de supervision, sans donnée personnelle
+public.app_job_category.category_index	technical	catégorie d'emplois et son libellé, sans donnée personnelle
+public.app_job_category.declaration_id	technical	catégorie d'emplois et son libellé, sans donnée personnelle
+public.app_job_category.id	technical	catégorie d'emplois et son libellé, sans donnée personnelle
+public.app_job_category.name	technical	catégorie d'emplois et son libellé, sans donnée personnelle
+public.app_job_category.source	technical	catégorie d'emplois et son libellé, sans donnée personnelle
+public.app_referent.county	technical	périmètre géographique du référent
+public.app_referent.created_at	technical	date technique ou de campagne
+public.app_referent.id	technical	identifiant technique (UUID)
+public.app_referent.name	masked	nom du référent égalité
+public.app_referent.principal	technical	référent principal ou non
+public.app_referent.region	technical	périmètre géographique du référent
+public.app_referent.substitute_email	masked	email du suppléant
+public.app_referent.substitute_name	masked	nom du suppléant
+public.app_referent.type	technical	nature du contact (email ou URL)
+public.app_referent.updated_at	technical	date technique ou de campagne
+public.app_referent.value	masked	email du référent quand type = email (une URL est gardée)
+public.app_representation_campaign.campaign_end_date	technical	date technique ou de campagne
+public.app_representation_campaign.campaign_start_date	technical	date technique ou de campagne
+public.app_representation_campaign.declaration_deadline	technical	date technique ou de campagne
+public.app_representation_campaign.year	public	année des indicateurs
+public.app_representation_declaration.created_at	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.current_step	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.declarant_id	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.draft_updated_at	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.draft	masked	brouillon : modalités de publication et URL de publication
+public.app_representation_declaration.executive_men_percent	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.executive_women_percent	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.id	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.imported_from_v1_at	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.legacy_declarant	masked	déclarant repris de la V1 : email, nom, prénom, téléphone
+public.app_representation_declaration.member_men_percent	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.member_women_percent	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.not_computable_reason_executives	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.not_computable_reason_members	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.publish_date	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.publish_modalities	masked	texte libre non publié, peut citer un contact
+public.app_representation_declaration.publish_url	masked	URL de publication, où un contact a pu être saisi
+public.app_representation_declaration.reference_period_end	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.reference_period_start	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.siren	public	SIREN
+public.app_representation_declaration.status	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.submitted_at	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.updated_at	technical	pourcentages agrégés de représentation et suivi de la démarche
+public.app_representation_declaration.year	public	année des indicateurs
+public.app_representation_declaration_lock.expires_at	technical	date technique ou de campagne
+public.app_representation_declaration_lock.id	technical	identifiant technique (UUID)
+public.app_representation_declaration_lock.last_heartbeat_at	technical	date technique ou de campagne
+public.app_representation_declaration_lock.locked_at	technical	date technique ou de campagne
+public.app_representation_declaration_lock.locked_by_user_id	technical	identifiant technique (UUID)
+public.app_representation_declaration_lock.siren	public	SIREN
+public.app_representation_declaration_lock.year	public	année des indicateurs
+public.app_user.anonymized_at	technical	date technique ou de campagne
+public.app_user.email_verified	technical	état du compte, sans donnée personnelle
+public.app_user.email	masked	email de l'utilisateur (pseudonymisé de façon déterministe)
+public.app_user.first_name	masked	prénom de l'utilisateur
+public.app_user.id	technical	identifiant technique (UUID)
+public.app_user.is_admin	technical	état du compte, sans donnée personnelle
+public.app_user.last_activity_at	technical	date technique ou de campagne
+public.app_user.last_name	masked	nom de l'utilisateur
+public.app_user.phone	masked	téléphone de l'utilisateur
+public.app_user_company.created_at	technical	date technique ou de campagne
+public.app_user_company.siren	public	SIREN
+public.app_user_company.user_id	technical	identifiant technique (UUID)

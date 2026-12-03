@@ -1,0 +1,213 @@
+# Anonymisation of the egapro V2 database with Greenmask (https://greenmask.io).
+#
+# How a V2 database is copied to non-production environments: every personal value is replaced
+# during the dump, public data (SIREN, SIRENE company data) and aggregate values (indicators)
+# are kept. Every column's decision lives in columns.tsv and is enforced by bin/check-coverage.sh.
+# Same structure as the V1 setup (#5159). The list awaits the DPO / RSSI review.
+#
+# Environment:
+#   PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD, PGSSLMODE  database read (dump) or written (restore)
+#   EGAPRO_ANONYMISATION_SALT  secret salt of pseudonymised emails, required to dump (the email
+#                              templates fail without it), unused by restore
+#   GREENMASK_STORAGE_TYPE     directory (default) or s3
+#   GREENMASK_DUMP_DIR         dump folder in directory mode (default /tmp/greenmask)
+#   GREENMASK_S3_*             S3 storage (endpoint, bucket, prefix, region, access keys)
+#
+# Emails: one source email always yields the same masked email, in a column or in JSONB, so links
+# between tables survive. The mask is
+# anonyme-<first 16 chars of sha256("<salt>:<lowercased email>")>@egapro.example, on the reserved
+# .example domain (RFC 2606): no mail can ever reach a real person. Without the salt, a known
+# email cannot be found back by recomputing its mask.
+#
+# Phones: 01 99 00 xx xx, the range Arcep reserves for fiction. Names: random values (faker).
+#
+# Templates are defined once (YAML anchors &email_column, &email_json...) and reused: the column
+# and JSONB email templates must compute the same mask. resolve_env: true substitutes
+# ${EGAPRO_ANONYMISATION_SALT} at load time, hence the doubled dollar before regex group numbers.
+
+common:
+  pg_bin_path: "/usr/lib/postgresql/18/bin"
+  tmp_dir: "/tmp"
+
+log:
+  level: "${GREENMASK_LOG_LEVEL:-info}"
+  format: "text"
+
+storage:
+  type: "${GREENMASK_STORAGE_TYPE:-directory}"
+  directory:
+    path: "${GREENMASK_DUMP_DIR:-/tmp/greenmask}"
+  s3:
+    endpoint: "${GREENMASK_S3_ENDPOINT:-}"
+    bucket: "${GREENMASK_S3_BUCKET:-}"
+    prefix: "${GREENMASK_S3_PREFIX:-egapro-v2}"
+    region: "${GREENMASK_S3_REGION:-us-east-1}"
+    access_key_id: "${GREENMASK_S3_ACCESS_KEY_ID:-}"
+    secret_access_key: "${GREENMASK_S3_SECRET_ACCESS_KEY:-}"
+    force_path_style: true
+
+validate:
+  # `greenmask validate` checks transformed tables only: the rest is copied as is.
+  transformed_only: true
+  warnings: true
+
+dump:
+  pg_dump_options:
+    # Audit log (emails, IP addresses, user agents, metadata): structure kept, content never
+    # exported.
+    exclude-table-data: "audit.action_log"
+    # Allowlist: only the application schemas are exported (bin/check-coverage.sh reads this
+    # line). drizzle holds the migration journal, without which pnpm db:migrate would replay
+    # everything on the restored database. The pg-boss notifications database is not dumped.
+    schema: ["public", "audit", "drizzle"]
+    no-owner: true
+    no-privileges: true
+
+  transformation:
+    # --- users -------------------------------------------------------------------------------
+    - schema: "public"
+      name: "app_user"
+      transformers:
+        - name: "Template"
+          resolve_env: true
+          params:
+            column: "email"
+            template: &email_column >-
+              {{- if not "${EGAPRO_ANONYMISATION_SALT:-}" }}{{ fail "EGAPRO_ANONYMISATION_SALT manquant" }}{{ end -}}
+              {{- printf "%s:%s" "${EGAPRO_ANONYMISATION_SALT:-}" (.GetRawValue | trim | lower) | sha256sum | trunc 16 | printf "anonyme-%s@egapro.example" -}}
+        - name: "Template"
+          when: 'record.first_name != null && record.first_name != ""'
+          params:
+            column: "first_name"
+            template: "{{ fakerFirstName }}"
+        - name: "Template"
+          when: 'record.last_name != null && record.last_name != ""'
+          params:
+            column: "last_name"
+            template: "{{ fakerFirstLastName }}"
+        - name: "Template"
+          when: 'record.phone != null && record.phone != ""'
+          params:
+            column: "phone"
+            template: '{{ printf "019900%04d" (randomInt 0 9999) }}'
+
+    # --- equality referents ------------------------------------------------------------------
+    - schema: "public"
+      name: "app_referent"
+      transformers:
+        - name: "Template"
+          params:
+            column: "name"
+            template: "{{ fakerFirstName }} {{ fakerFirstLastName }}"
+        # value holds an email or a URL depending on type; URLs (DREETS websites) are kept.
+        # type is a PostgreSQL enum Greenmask cannot decode, hence its raw value.
+        - name: "Template"
+          resolve_env: true
+          when: 'raw_record.type == "email"'
+          params:
+            column: "value"
+            template: *email_column
+        - name: "Template"
+          when: 'record.substitute_name != null && record.substitute_name != ""'
+          params:
+            column: "substitute_name"
+            template: "{{ fakerFirstName }} {{ fakerFirstLastName }}"
+        - name: "Template"
+          resolve_env: true
+          when: 'record.substitute_email != null && record.substitute_email != ""'
+          params:
+            column: "substitute_email"
+            template: *email_column
+
+    # --- balanced representation declarations ------------------------------------------------
+    - schema: "public"
+      name: "app_representation_declaration"
+      transformers:
+        # Declarant imported from V1 (scripts/migration-v1/sql/migrate.sql).
+        - name: "Json"
+          resolve_env: true
+          params:
+            column: "legacy_declarant"
+            operations:
+              - operation: "set"
+                path: "email"
+                skip_not_exist: true
+                value_template: &email_json >-
+                  {{- if not "${EGAPRO_ANONYMISATION_SALT:-}" }}{{ fail "EGAPRO_ANONYMISATION_SALT manquant" }}{{ end -}}
+                  {{- with .GetOriginalValue -}}
+                  {{- printf "%s:%s" "${EGAPRO_ANONYMISATION_SALT:-}" (toString . | trim | lower) | sha256sum | trunc 16 | printf "anonyme-%s@egapro.example" | toJsonRawValue -}}
+                  {{- else -}}{{- toJsonRawValue .GetOriginalValue -}}{{- end -}}
+              - operation: "set"
+                path: "lastname"
+                skip_not_exist: true
+                value_template: >-
+                  {{- if .GetOriginalValue -}}{{- fakerFirstLastName | toJsonRawValue -}}
+                  {{- else -}}{{- toJsonRawValue .GetOriginalValue -}}{{- end -}}
+              - operation: "set"
+                path: "firstname"
+                skip_not_exist: true
+                value_template: >-
+                  {{- if .GetOriginalValue -}}{{- fakerFirstName | toJsonRawValue -}}
+                  {{- else -}}{{- toJsonRawValue .GetOriginalValue -}}{{- end -}}
+              - operation: "set"
+                path: "phone"
+                skip_not_exist: true
+                value_template: >-
+                  {{- if .GetOriginalValue -}}{{- printf "019900%04d" (randomInt 0 9999) | toJsonRawValue -}}
+                  {{- else -}}{{- toJsonRawValue .GetOriginalValue -}}{{- end -}}
+        # Unpublished free text: it may quote a contact (name, phone, email).
+        - name: "Template"
+          when: 'record.publish_modalities != null && record.publish_modalities != ""'
+          params:
+            column: "publish_modalities"
+            template: "[texte anonymisé]"
+        # Publication URL: a contact may have been typed instead of a URL. Emails and standalone
+        # phone numbers are replaced, the rest of the text is kept.
+        - name: "Template"
+          resolve_env: true
+          when: 'record.publish_url != null && record.publish_url != ""'
+          params:
+            column: "publish_url"
+            template: &contacts_in_text_column >-
+              {{- regexReplaceAll `(^|[^0-9])(?:(?:\+33|0033)[ .\-/\x{00A0}\x{202F}]?(?:\(0\))?|0)[1-9](?:[ .\-/\x{00A0}\x{202F}]?[0-9]{2}){4}([^0-9]|$)`
+              (regexReplaceAll `(^|[^0-9])(?:(?:\+33|0033)[ .\-/\x{00A0}\x{202F}]?(?:\(0\))?|0)[1-9](?:[ .\-/\x{00A0}\x{202F}]?[0-9]{2}){4}([^0-9]|$)`
+              (regexReplaceAll `(?i)[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+` .GetRawValue "anonyme-0000000000000000@egapro.example")
+              "$${1}§tel§$${2}") "$${1}§tel§$${2}" | replace "§tel§" "0199000000" -}}
+        # Draft of the funnel: same fields as the publish_modalities / publish_url columns.
+        - name: "Json"
+          resolve_env: true
+          params:
+            column: "draft"
+            operations:
+              - operation: "set"
+                path: "publishModalities"
+                skip_not_exist: true
+                value_template: >-
+                  {{- if .GetOriginalValue -}}{{- toJsonRawValue "[texte anonymisé]" -}}
+                  {{- else -}}{{- toJsonRawValue .GetOriginalValue -}}{{- end -}}
+              - operation: "set"
+                path: "publishUrl"
+                skip_not_exist: true
+                value_template: >-
+                  {{- if kindIs "string" .GetOriginalValue -}}
+                  {{- regexReplaceAll `(^|[^0-9])(?:(?:\+33|0033)[ .\-/\x{00A0}\x{202F}]?(?:\(0\))?|0)[1-9](?:[ .\-/\x{00A0}\x{202F}]?[0-9]{2}){4}([^0-9]|$)`
+                  (regexReplaceAll `(^|[^0-9])(?:(?:\+33|0033)[ .\-/\x{00A0}\x{202F}]?(?:\(0\))?|0)[1-9](?:[ .\-/\x{00A0}\x{202F}]?[0-9]{2}){4}([^0-9]|$)`
+                  (regexReplaceAll `(?i)[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+` .GetOriginalValue "anonyme-0000000000000000@egapro.example")
+                  "$${1}§tel§$${2}") "$${1}§tel§$${2}" | replace "§tel§" "0199000000" | toJsonRawValue -}}
+                  {{- else -}}{{- toJsonRawValue .GetOriginalValue -}}{{- end -}}
+
+    # --- uploaded files (the files themselves are not copied) ---------------------------------
+    - schema: "public"
+      name: "app_file"
+      transformers:
+        # The uploader's file name may contain a person's name; the extension is kept.
+        - name: "Template"
+          resolve_env: true
+          params:
+            column: "file_name"
+            template: '{{ regexReplaceAll "^.*?(\\.[A-Za-z0-9]{1,5})?$" .GetRawValue "fichier-anonymise$${1}" }}'
+        # S3 key <siren>/<year>/<name>: the folder is kept, the name replaced.
+        - name: "Template"
+          params:
+            column: "file_path"
+            template: '{{ regexReplaceAll "[^/]*$" .GetRawValue "fichier-anonymise" }}'
