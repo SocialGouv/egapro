@@ -962,7 +962,7 @@ Trois environnements gérés : **dev** (review apps), **preprod** (branche `beta
 |---|---|---|
 | `db` | `postgres:17.11` | Base applicative locale (cible provisoire) |
 | `db-notifications` | `postgres:17.11` | Base locale dédiée au worker de notifications (cible provisoire) |
-| `migrate` | `node:22-slim` | Synchronise le schéma local avec `db:push` au démarrage |
+| `migrate` | `node:26-slim` | Synchronise le schéma local avec `db:push` au démarrage |
 | `minio` | `minio/minio` | Stockage S3-compatible |
 | `mailpit` | `axllent/mailpit` | Capteur de mails dev (web UI sur :1080, SMTP :1025) |
 | `clamavd` | — | Antivirus pour l'upload de PDF |

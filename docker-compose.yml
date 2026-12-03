@@ -34,7 +34,7 @@ services:
       retries: 5
 
   migrate:
-    image: node:22-slim
+    image: node:26-slim
     working_dir: /app
     volumes:
       - .:/app
@@ -48,7 +48,7 @@ services:
       db-notifications:
         condition: service_healthy
     command: >
-      sh -c "corepack enable && pnpm --filter app db:push"
+      sh -c "npm install -g corepack && corepack enable && pnpm --filter app db:push"
 
   minio:
     image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
