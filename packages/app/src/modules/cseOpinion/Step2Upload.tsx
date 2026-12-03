@@ -257,6 +257,8 @@ export function Step2Upload({
 		}
 	}, [modalRef]);
 
+	const submitButtonRef = useRef<HTMLButtonElement | null>(null);
+
 	const handleFormSubmit = useCallback(
 		(event: React.FormEvent) => {
 			event.preventDefault();
@@ -377,6 +379,7 @@ export function Step2Upload({
 					{submissionAlert && (
 						<SubmissionAlerts
 							key={submissionAlert.attempt}
+							returnFocusRef={submitButtonRef}
 							snapshot={submissionAlert}
 							stillMissingIds={stillMissingIds}
 							stillNoFile={!hasExistingFiles}
@@ -414,6 +417,7 @@ export function Step2Upload({
 								hasPendingAssociationWrite ||
 								finalizeMutation.isPending
 							}
+							ref={submitButtonRef}
 							type="submit"
 						>
 							{SUBMIT_LABEL}
