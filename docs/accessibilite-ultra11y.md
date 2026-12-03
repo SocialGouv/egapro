@@ -12,9 +12,9 @@
 Trois surfaces, et seulement trois :
 
 - **dans le dépôt, la revue manuelle** : le skill `review`
-  ([`/review gates`](../.agents/skills/review/SKILL.md)) lance, à chaque revue (modes gates et pr),
-  quel que soit le diff, le skill vendoré **`review-a11y`** (passage statique sur le diff, puis rendu des
-  pages touchées quand une URL existe) et range ses constats RGAA dans son rapport, en français
+  ([`/review gates`](../.agents/skills/review/SKILL.md)) lance, à chaque revue (modes gates, pr
+  et verdict), quel que soit le diff, le skill vendoré **`review-a11y`** (passage statique sur le diff, puis
+  rendu des pages touchées quand une URL existe) et range ses constats RGAA dans son rapport, en français
   ([`a11y.md`](../.agents/skills/review/references/a11y.md)) ;
 - **dans GitHub Actions, la revue RGAA de chaque PR** : le workflow
   [`a11y-review.yaml`](../.github/workflows/a11y-review.yaml) (« ♿ Revue accessibilité »). Il

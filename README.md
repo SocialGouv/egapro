@@ -285,7 +285,7 @@ Ce qui reste propre à chaque développeur (config utilisateur, plugins perso, m
 |---|---|
 | `/analyze [#N] [description]` | conception — detecte epic / task / bug / rework, produit une spec validee par l'utilisateur et la poste sur l'issue |
 | `/implement #N` | execution — worktree, code + tests, `pnpm verify`, `/review gates`, E2E, PR draft. Un epic se traite sous-ticket par sous-ticket (une session par sous-ticket pour paralleliser) |
-| `/review [gates] \| /review #PR` | gates qualite sur le diff courant (verdict, sans rien modifier), ou traitement des threads de revue non resolus d'une PR |
+| `/review [gates] \| /review [pr\|verdict] #PR` | gates qualite sur le diff courant (verdict, sans rien modifier) ; traitement des threads de revue non resolus de sa propre PR ; ou revue complete de la PR d'un autre, publiee sur GitHub (approve / request changes / comment). Un `/review #PR` seul choisit selon l'auteur de la PR ; se declenche aussi sans la commande (« review ca », « relis la PR … ») |
 
 `--subagents` (optionnel, sur les trois) : delegue les checklists de revue et l'exploration du code a des sous-agents generiques, en parallele. Utile sur un gros diff ; sans le flag, tout se fait dans la session. Detail : [`subagents.md`](.agents/skills/review/references/subagents.md).
 
