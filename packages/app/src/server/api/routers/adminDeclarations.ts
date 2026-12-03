@@ -24,6 +24,7 @@ import {
 	floorWorkforce,
 	getCurrentYear,
 	getDeclarationReferencePeriod,
+	getDemarcheCompletedAt,
 	getDemarcheLifecycleStatus,
 	getDemarcheNextStepLabel,
 	getDemarcheStatusDate,
@@ -36,6 +37,7 @@ import { mapToEmployeeCategoryRows } from "~/server/api/routers/declarationHelpe
 import { mapToStepData } from "~/server/api/routers/declarationStepMapping";
 import { adminProcedure, createTRPCRouter } from "~/server/api/trpc";
 import {
+	cseAnswerForYear,
 	demarcheCompletedAt,
 	demarcheLifecycleSortKey,
 	demarcheLifecycleStatusCondition,
@@ -245,7 +247,7 @@ export const adminDeclarationsRouter = createTRPCRouter({
 					companyAddress: companies.address,
 					companyNafCode: companies.nafCode,
 					companyWorkforceEma: gipMdsData.workforceEma,
-					companyHasCse: companies.hasCse,
+					companyHasCse: cseAnswerForYear(),
 					declarantEmail: users.email,
 					declarantFirstName: users.firstName,
 					declarantLastName: users.lastName,
@@ -335,7 +337,7 @@ export const adminDeclarationsRouter = createTRPCRouter({
 				lock: activeLock
 					? { holder: activeLock.email, expiresAt: activeLock.expiresAt }
 					: null,
-				demarcheCompletedAt: findLatest("demarche_complete"),
+				demarcheCompletedAt: getDemarcheCompletedAt(historyRows),
 				secondDeclarationSubmittedAt: findLatest("second_declaration_submit"),
 			};
 		}),

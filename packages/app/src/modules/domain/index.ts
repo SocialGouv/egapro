@@ -18,6 +18,7 @@ export {
 // Campaign
 export {
 	getCurrentDate,
+	getCurrentRepresentationCampaignYear,
 	getCurrentYear,
 	getDeclarationReferencePeriod,
 	getDefaultCampaignDeadlineColumns,
@@ -27,6 +28,8 @@ export {
 	getPathChoiceRound1Deadline,
 	getReferencePeriod,
 	getReferenceYearFor,
+	getRepresentationCampaignEndDate,
+	getRepresentationCampaignStartDate,
 	getWorkforceYear,
 	isDeadlinePassed,
 	isRepresentationCampaignOpen,
@@ -49,6 +52,11 @@ export {
 } from "./shared/campaignClock";
 // Civil dates (calendar days held as UTC midnight) vs timestamps
 export { civilDate } from "./shared/civilDate";
+// Company identity
+export {
+	companyPlaceholderName,
+	isCompanyIdentityUnresolved,
+} from "./shared/companyIdentity";
 // Company location display
 export type { CompanyLocationRow } from "./shared/companyLocationDisplay";
 export {
@@ -120,7 +128,9 @@ export type {
 export {
 	isComplianceProcessRequired,
 	isComplianceProcessRevisionRequired,
+	isCseAnswerLocked,
 	isCseOpinionRequired,
+	resolveCseAnswerForYear,
 	resolveCseReconciliation,
 } from "./shared/declarationFlags";
 // Declaration edit lock constants
@@ -160,6 +170,7 @@ export {
 	isInComplianceProcess,
 	isJointEvaluationWritable,
 	isLockedBySubsequentSubmission,
+	isSecondDeclarationResubmissionPending,
 	isSecondDeclarationWritable,
 } from "./shared/declarationStatus";
 // Declaration steps labels (A–F stepper), post-submit milestones, K19 funnels
@@ -194,9 +205,11 @@ export type {
 	DeclarationEventType,
 	DeclarationStatusEvent,
 	JointEvaluationTransmissionFacts,
+	LastTransmission,
 	SubmissionHistoryEvent,
 	SubsequentSubmissions,
 	TrajectoryEntry,
+	TransmissionHistoryEvent,
 } from "./shared/declarationTrajectory";
 export {
 	deriveSubsequentSubmissions,
@@ -206,12 +219,15 @@ export {
 	getDemarcheCompletedAt,
 	getEventTimestamp,
 	getJointEvaluationSubmittedAt,
+	getLastTransmission,
 	getPathChoiceAt,
 	getSecondDeclarationSubmittedAt,
 	getSubmittedAt,
 	hasEvent,
 	hasSubmittedSecondDeclaration,
 	isJointEvaluationFileTransmitted,
+	isLastTransmissionPathChoice,
+	LAST_TRANSMISSIONS,
 	SUBSEQUENT_SUBMISSION_EVENT_TYPES,
 } from "./shared/declarationTrajectory";
 // Démarche lifecycle — admin-facing 4-value status, its date, and the transmission events
@@ -256,11 +272,13 @@ export {
 	formatCurrencyFixedTwo,
 	formatDays,
 	formatDecimal,
+	formatElapsedDuration,
 	formatFileSize,
 	formatFixedPercentage,
 	formatGap,
 	formatGapCompact,
 	formatIsoDate,
+	formatLatency,
 	formatLongDate,
 	formatMinutes,
 	formatMonthDay,
@@ -405,12 +423,14 @@ export {
 	computeRepresentationVerdict,
 	deriveExecutivesNotComputableReason,
 	getRepresentationCampaignYear,
+	getRepresentationReferenceYear,
 	getRepresentationTarget,
 	getRepresentationThresholdNotice,
 	isPresumedSubjectToRepresentation,
 	isRepresentationDeclarationSubmitted,
 	isRepresentationNotSubject,
 	isRepresentationPublicationRequired,
+	PUBLIC_REPRESENTATION_RECENT_CAMPAIGN_YEARS,
 	REPRESENTATION_CAMPAIGN_YEAR_OFFSET,
 	REPRESENTATION_OBLIGATION_FROM_CAMPAIGN_YEAR,
 	REPRESENTATION_SUBJECTION_WINDOW_YEARS,
@@ -419,6 +439,11 @@ export {
 	REPRESENTATION_TARGET_RAISED,
 	REPRESENTATION_TARGET_RAISED_FROM_CAMPAIGN_YEAR,
 } from "./shared/representation";
+// Retention windows announced by the privacy policy (page + purge scripts)
+export {
+	DECLARATION_RETENTION_YEARS,
+	USER_ACCOUNT_INACTIVITY_RETENTION_YEARS,
+} from "./shared/retention";
 // SIREN utilities
 export {
 	extractSiren,

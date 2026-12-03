@@ -6,6 +6,7 @@ import {
 	ADMIN_IMPERSONATION_RETENTION_DAYS,
 	AUDIT_RETENTION_DAYS_LONG,
 	AUDIT_RETENTION_DAYS_SHORT,
+	HEALTH_INCIDENT_RETENTION_DAYS,
 	SHORT_RETENTION_CATEGORIES,
 } from "~/modules/audit/shared/constants";
 import { cleanupErrorDiagnostic } from "./cleanup-error-diagnostic";
@@ -20,6 +21,9 @@ import { cleanupErrorDiagnostic } from "./cleanup-error-diagnostic";
  *    SHORT_RETENTION_CATEGORIES (high-volume access logs containing IP addresses)
  *  - long retention (AUDIT_RETENTION_DAYS_LONG): every other category (security logs)
  *
+ * The same job also expires the closed supervision incidents
+ * (HEALTH_INCIDENT_RETENTION_DAYS): open incidents are never deleted.
+ *
  * The DELETEs are atomic (single transaction). The success self-audit is
  * appended after the transaction commits — a failure writing the audit row
  * must not roll back work we already accomplished. Cleanup failures go
@@ -31,6 +35,7 @@ import { cleanupErrorDiagnostic } from "./cleanup-error-diagnostic";
  *  - EGAPRO_AUDIT_RETENTION_SHORT_DAYS (optional, default AUDIT_RETENTION_DAYS_SHORT)
  *  - EGAPRO_AUDIT_RETENTION_LONG_DAYS  (optional, default AUDIT_RETENTION_DAYS_LONG)
  *  - EGAPRO_ADMIN_IMPERSONATION_RETENTION_DAYS (optional, default ADMIN_IMPERSONATION_RETENTION_DAYS)
+ *  - EGAPRO_HEALTH_INCIDENT_RETENTION_DAYS (optional, default HEALTH_INCIDENT_RETENTION_DAYS)
  *
  * Issue: #3268 (cleanup jobs use direct DB access instead of HTTP endpoints).
  */
@@ -39,6 +44,7 @@ type CleanupResult = {
 	deletedShort: number;
 	deletedLong: number;
 	deletedImpersonation: number;
+	deletedIncidents: number;
 	deletedTotal: number;
 };
 
@@ -46,6 +52,7 @@ type RetentionDays = {
 	shortRetentionDays: number;
 	longRetentionDays: number;
 	impersonationRetentionDays: number;
+	healthIncidentRetentionDays: number;
 };
 
 type RunAuditCleanupArgs = {
@@ -53,6 +60,7 @@ type RunAuditCleanupArgs = {
 	shortRetentionDays: number;
 	longRetentionDays: number;
 	impersonationRetentionDays?: number;
+	healthIncidentRetentionDays?: number;
 	now?: Date;
 };
 
@@ -118,6 +126,10 @@ export function resolveRetentionDays(
 			environment.EGAPRO_ADMIN_IMPERSONATION_RETENTION_DAYS,
 			ADMIN_IMPERSONATION_RETENTION_DAYS,
 		),
+		healthIncidentRetentionDays: toPositiveInt(
+			environment.EGAPRO_HEALTH_INCIDENT_RETENTION_DAYS,
+			HEALTH_INCIDENT_RETENTION_DAYS,
+		),
 	};
 }
 
@@ -130,11 +142,13 @@ export async function runAuditCleanup({
 	shortRetentionDays,
 	longRetentionDays,
 	impersonationRetentionDays = ADMIN_IMPERSONATION_RETENTION_DAYS,
+	healthIncidentRetentionDays = HEALTH_INCIDENT_RETENTION_DAYS,
 	now = new Date(),
 }: RunAuditCleanupArgs): Promise<CleanupResult> {
 	const shortThreshold = subtractDays(now, shortRetentionDays);
 	const longThreshold = subtractDays(now, longRetentionDays);
 	const impersonationThreshold = subtractDays(now, impersonationRetentionDays);
+	const incidentThreshold = subtractDays(now, healthIncidentRetentionDays);
 
 	const shortRetentionCategories = [...SHORT_RETENTION_CATEGORIES];
 
@@ -153,15 +167,25 @@ export async function runAuditCleanup({
 			DELETE FROM app_admin_impersonation_event
 			WHERE started_at < ${impersonationThreshold}
 		`;
+		// Only closed incidents expire: an outage that never recovered stays
+		// visible on the screen until it does.
+		const incidentsResult = await tx`
+			DELETE FROM app_health_incident
+			WHERE ended_at IS NOT NULL
+			AND ended_at < ${incidentThreshold}
+		`;
 
 		const deletedShort = Number(shortResult.count ?? 0);
 		const deletedLong = Number(longResult.count ?? 0);
 		const deletedImpersonation = Number(impersonationResult.count ?? 0);
+		const deletedIncidents = Number(incidentsResult.count ?? 0);
 		return {
 			deletedShort,
 			deletedLong,
 			deletedImpersonation,
-			deletedTotal: deletedShort + deletedLong + deletedImpersonation,
+			deletedIncidents,
+			deletedTotal:
+				deletedShort + deletedLong + deletedImpersonation + deletedIncidents,
 		};
 	});
 
@@ -185,10 +209,12 @@ export async function runAuditCleanup({
 					deletedShort: summary.deletedShort,
 					deletedLong: summary.deletedLong,
 					deletedImpersonation: summary.deletedImpersonation,
+					deletedIncidents: summary.deletedIncidents,
 					deletedTotal: summary.deletedTotal,
 					shortRetentionDays,
 					longRetentionDays,
 					impersonationRetentionDays,
+					healthIncidentRetentionDays,
 				})}
 			)
 		`;
@@ -235,8 +261,12 @@ const isMain = ((): boolean => {
 })();
 
 if (isMain) {
-	const { shortRetentionDays, longRetentionDays, impersonationRetentionDays } =
-		resolveRetentionDays(process.env);
+	const {
+		shortRetentionDays,
+		longRetentionDays,
+		impersonationRetentionDays,
+		healthIncidentRetentionDays,
+	} = resolveRetentionDays(process.env);
 
 	const sql = postgres(getDatabaseUrl(), { max: 1 });
 
@@ -246,9 +276,10 @@ if (isMain) {
 			shortRetentionDays,
 			longRetentionDays,
 			impersonationRetentionDays,
+			healthIncidentRetentionDays,
 		});
 		console.log(
-			`[audit-cleanup] Success — deletedShort=${result.deletedShort} deletedLong=${result.deletedLong} deletedImpersonation=${result.deletedImpersonation} deletedTotal=${result.deletedTotal}`,
+			`[audit-cleanup] Success — deletedShort=${result.deletedShort} deletedLong=${result.deletedLong} deletedImpersonation=${result.deletedImpersonation} deletedIncidents=${result.deletedIncidents} deletedTotal=${result.deletedTotal}`,
 		);
 		await sql.end();
 		process.exit(0);

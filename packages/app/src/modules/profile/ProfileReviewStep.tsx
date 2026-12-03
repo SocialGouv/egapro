@@ -17,8 +17,6 @@ export function ProfileReviewStep({
 	headingRef,
 	hasSaveFailed,
 }: Props) {
-	const hasChanges = changes.length > 0;
-
 	return (
 		<section aria-labelledby={PROFILE_REVIEW_TITLE_ID}>
 			<h3
@@ -29,21 +27,11 @@ export function ProfileReviewStep({
 			>
 				Vérifier vos modifications
 			</h3>
-			{hasChanges && (
-				<>
-					<p className="fr-text--regular fr-mb-2w">
-						Les informations suivantes remplaceront celles enregistrées dans
-						votre profil. Rien n’est enregistré tant que vous n’avez pas
-						confirmé.
-					</p>
-					<ChangesTable changes={changes} />
-				</>
-			)}
-			{!hasChanges && (
-				<p className="fr-text--regular fr-mb-2w">
-					Vous n’avez modifié aucune information : il n’y a rien à enregistrer.
-				</p>
-			)}
+			<p className="fr-text--regular fr-mb-2w">
+				Les informations suivantes remplaceront celles enregistrées dans votre
+				profil. Rien n’est enregistré tant que vous n’avez pas confirmé.
+			</p>
+			<ChangesTable changes={changes} />
 			{hasSaveFailed && (
 				<div className="fr-alert fr-alert--error fr-alert--sm" role="alert">
 					<p>

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	getDefaultCampaignDeadlines,
 	type SubmissionHistoryEvent,
+	type TransmissionHistoryEvent,
 } from "~/modules/domain";
 import { isUserLinkedToSiren } from "~/server/auth/companyLink";
 import {
@@ -32,6 +33,14 @@ vi.mock("~/server/auth", () => ({
 
 vi.mock("~/server/db", () => ({
 	db: {},
+}));
+
+const { mockDeleteS3File } = vi.hoisted(() => ({
+	mockDeleteS3File: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock("~/server/services/s3", () => ({
+	deleteFile: (...args: unknown[]) => mockDeleteS3File(...args),
 }));
 
 const { mockEnqueueReceipt } = vi.hoisted(() => ({
@@ -274,6 +283,7 @@ function createSubmitMockDb(
 function createUnderLockDb(
 	reads: unknown[][],
 	subsequentEvents: SubmissionHistoryEvent[] = [],
+	transmissionEvents: TransmissionHistoryEvent[] = [],
 ) {
 	const steps: Array<"lock" | "read"> = [];
 	const pending = [...reads];
@@ -289,11 +299,14 @@ function createUnderLockDb(
 	const txSelect = withTxGuardHistory(
 		vi.fn().mockReturnValue({ from }),
 		subsequentEvents,
+		transmissionEvents,
 	);
 
 	const updateWhere = vi.fn().mockResolvedValue(undefined);
 	const set = vi.fn().mockReturnValue({ where: updateWhere });
 	const update = vi.fn().mockReturnValue({ set });
+	const deleteWhere = vi.fn().mockResolvedValue(undefined);
+	const deleteFrom = vi.fn().mockReturnValue({ where: deleteWhere });
 	const insertValues = vi.fn().mockResolvedValue(undefined);
 	const insert = vi.fn().mockReturnValue({ values: insertValues });
 	const execute = vi.fn().mockImplementation(async () => {
@@ -303,7 +316,13 @@ function createUnderLockDb(
 	const transaction = vi
 		.fn()
 		.mockImplementation(async (fn: (tx: unknown) => unknown) =>
-			fn({ execute, select: txSelect, insert, update, delete: vi.fn() }),
+			fn({
+				execute,
+				select: txSelect,
+				insert,
+				update,
+				delete: deleteFrom,
+			}),
 		);
 
 	return {
@@ -315,6 +334,8 @@ function createUnderLockDb(
 		} as unknown,
 		set,
 		insertValues,
+		deleteFrom,
+		deleteWhere,
 		steps,
 	};
 }
@@ -323,23 +344,29 @@ function createOneRowSelectDb(
 	declaration: DeclarationStateRow | null,
 	correctionCategories: Array<Record<string, unknown>> = [],
 	txRows: unknown[] = [],
+	transmissionEvents: TransmissionHistoryEvent[] = [],
 ) {
-	return createUnderLockDb([
-		declaration ? [declaration] : [],
-		correctionCategories.map((ec) => ({ employee_category: ec })),
-		txRows,
-	]);
+	return createUnderLockDb(
+		[
+			declaration ? [declaration] : [],
+			correctionCategories.map((ec) => ({ employee_category: ec })),
+			txRows,
+		],
+		[],
+		transmissionEvents,
+	);
 }
 
 function createSimpleSelectDb(
 	declaration: DeclarationStateRow | null,
-	historyForRound: unknown[] = [],
 	historyForLock: SubmissionHistoryEvent[] = [],
 	txRows: unknown[] = [],
+	transmissionEvents: TransmissionHistoryEvent[] = [],
 ) {
 	return createUnderLockDb(
-		[declaration ? [declaration] : [], historyForRound, txRows],
+		[declaration ? [declaration] : [], txRows],
 		historyForLock,
+		transmissionEvents,
 	);
 }
 
@@ -354,13 +381,18 @@ function createJointEvaluationDb(
 	declaration: DeclarationStateRow | null,
 	jointEvaluationFiles: unknown[] = [JOINT_EVALUATION_FILE],
 	txRows: unknown[] = [],
+	transmissionEvents: TransmissionHistoryEvent[] = [],
 ) {
-	return createUnderLockDb([
-		declaration ? [declaration] : [],
-		[{ at: null }],
-		jointEvaluationFiles,
-		txRows,
-	]);
+	return createUnderLockDb(
+		[
+			declaration ? [declaration] : [],
+			[{ at: null }],
+			jointEvaluationFiles,
+			txRows,
+		],
+		[],
+		transmissionEvents,
+	);
 }
 
 describe("declarationRouter", () => {
@@ -447,9 +479,21 @@ describe("declarationRouter", () => {
 						from: () => ({
 							where: () =>
 								Promise.resolve([
-									{ eventType: "second_declaration_submit" },
-									{ eventType: "step_change" },
-									{ eventType: "second_declaration_submit" },
+									{
+										eventType: "second_declaration_submit",
+										round: 2,
+										createdAt: new Date("2027-06-01T10:00:00Z"),
+									},
+									{
+										eventType: "step_change",
+										round: 5,
+										createdAt: new Date("2027-06-01T11:00:00Z"),
+									},
+									{
+										eventType: "second_declaration_submit",
+										round: 2,
+										createdAt: new Date("2027-06-02T10:00:00Z"),
+									},
 								]),
 						}),
 					}),
@@ -465,30 +509,51 @@ describe("declarationRouter", () => {
 
 		it.each([
 			{
-				events: [{ eventType: "submit", round: null }],
+				events: [
+					{
+						eventType: "submit",
+						round: null,
+						createdAt: new Date("2027-03-01T10:00:00Z"),
+					},
+				],
 				expected: {
 					hasSubmittedSecondDeclaration: false,
 					hasSubmittedJointEvaluation: false,
 					hasSubmittedCseOpinion: false,
 					isFirstDeclarationLocked: false,
+					lastTransmission: "first_declaration",
 				},
 			},
 			{
-				events: [{ eventType: "joint_evaluation_submit", round: 1 }],
+				events: [
+					{
+						eventType: "joint_evaluation_submit",
+						round: 1,
+						createdAt: new Date("2027-05-01T10:00:00Z"),
+					},
+				],
 				expected: {
 					hasSubmittedSecondDeclaration: false,
 					hasSubmittedJointEvaluation: true,
 					hasSubmittedCseOpinion: false,
 					isFirstDeclarationLocked: true,
+					lastTransmission: "joint_evaluation",
 				},
 			},
 			{
-				events: [{ eventType: "cse_opinion_submit", round: null }],
+				events: [
+					{
+						eventType: "cse_opinion_submit",
+						round: null,
+						createdAt: new Date("2027-06-01T10:00:00Z"),
+					},
+				],
 				expected: {
 					hasSubmittedSecondDeclaration: false,
 					hasSubmittedJointEvaluation: false,
 					hasSubmittedCseOpinion: true,
 					isFirstDeclarationLocked: true,
+					lastTransmission: "cse_opinion",
 				},
 			},
 		])("derives the downstream submission flags and the first-declaration lock from $events.0.eventType", async ({
@@ -712,6 +777,28 @@ describe("declarationRouter", () => {
 			});
 			expect(ctx.insertValues).not.toHaveBeenCalled();
 			expect(ctx.set).not.toHaveBeenCalled();
+		});
+
+		it("snapshots the year's CSE answer on submission (#4228)", async () => {
+			const declaration = buildDeclaration({ status: "draft" });
+			const company = buildCompany({ workforce: 120, hasCse: true });
+			const employeeCategories = [
+				{ annualBaseWomen: "100", annualBaseMen: "100" },
+			];
+			const ctx = createSubmitMockDb(
+				declaration,
+				company,
+				employeeCategories,
+				"120.00",
+			);
+			const caller = await createLockedCaller(ctx.db);
+
+			await caller.submit();
+
+			// The answer seen at submission is what the campaign owed; a later
+			// correction must not rewrite it through `companies.has_cse`.
+			const setCall = ctx.set.mock.calls[0]?.[0] as Record<string, unknown>;
+			expect(setCall.hasCse).toBe(true);
 		});
 
 		it("persists computed percentage columns on submit", async () => {
@@ -945,6 +1032,7 @@ describe("declarationRouter", () => {
 		it("transitions corrective_actions_chosen → awaiting_revision_choice when gap persists (S15)", async () => {
 			const declaration = buildDeclaration({
 				status: "corrective_actions_chosen",
+				firstDeclarationPathChoice: "corrective_action",
 				cseRequired: true,
 			});
 			const employeeCategories = [
@@ -973,6 +1061,7 @@ describe("declarationRouter", () => {
 		it("transitions corrective_actions_chosen → demarche_completed when gap resolved without CSE (S13)", async () => {
 			const declaration = buildDeclaration({
 				status: "corrective_actions_chosen",
+				firstDeclarationPathChoice: "corrective_action",
 				cseRequired: false,
 			});
 			const employeeCategories = [
@@ -997,6 +1086,7 @@ describe("declarationRouter", () => {
 		it("transitions corrective_actions_chosen → awaiting_cse_opinion when gap resolved with CSE (S14)", async () => {
 			const declaration = buildDeclaration({
 				status: "corrective_actions_chosen",
+				firstDeclarationPathChoice: "corrective_action",
 				cseRequired: true,
 			});
 			const employeeCategories = [
@@ -1014,6 +1104,7 @@ describe("declarationRouter", () => {
 		it("re-submit from awaiting_revision_choice stays awaiting_revision_choice when the gap still persists", async () => {
 			const declaration = buildDeclaration({
 				status: "awaiting_revision_choice",
+				firstDeclarationPathChoice: "corrective_action",
 				cseRequired: true,
 			});
 			const employeeCategories = [
@@ -1042,6 +1133,7 @@ describe("declarationRouter", () => {
 		it("re-submit from awaiting_revision_choice reaches awaiting_cse_opinion when the gap is resolved with CSE", async () => {
 			const declaration = buildDeclaration({
 				status: "awaiting_revision_choice",
+				firstDeclarationPathChoice: "corrective_action",
 				cseRequired: true,
 			});
 			const employeeCategories = [
@@ -1059,6 +1151,7 @@ describe("declarationRouter", () => {
 		it("re-submit from awaiting_revision_choice completes the démarche when the gap is resolved without CSE", async () => {
 			const declaration = buildDeclaration({
 				status: "awaiting_revision_choice",
+				firstDeclarationPathChoice: "corrective_action",
 				cseRequired: false,
 			});
 			const employeeCategories = [
@@ -1080,6 +1173,99 @@ describe("declarationRouter", () => {
 			]);
 		});
 
+		it("re-submit from awaiting_cse_opinion stays awaiting_cse_opinion and sends a new receipt when the gap is resolved", async () => {
+			const declaration = buildDeclaration({
+				status: "awaiting_cse_opinion",
+				firstDeclarationPathChoice: "corrective_action",
+				cseRequired: true,
+			});
+			const employeeCategories = [
+				{ annualBaseWomen: "100", annualBaseMen: "100" },
+			];
+			const ctx = createOneRowSelectDb(declaration, employeeCategories);
+			const caller = await createLockedCaller(
+				ctx.db,
+				undefined,
+				undefined,
+				"user@example.com",
+			);
+
+			const result = await caller.submitSecondDeclaration();
+
+			expect(result).toEqual({ success: true });
+			const setCall = ctx.set.mock.calls
+				.map((c) => c[0] as Record<string, unknown>)
+				.find((c) => "status" in c);
+			expect(setCall?.status).toBe("awaiting_cse_opinion");
+			expect(setCall?.secondDeclarationStep).toBe(3);
+			const insertedEvents = ctx.insertValues.mock.calls[0]?.[0] as Array<{
+				eventType: string;
+				round: number | null;
+			}>;
+			expect(insertedEvents).toEqual([
+				expect.objectContaining({
+					eventType: "second_declaration_submit",
+					round: 2,
+				}),
+			]);
+			expect(mockEnqueueReceipt).toHaveBeenCalledWith(
+				expect.objectContaining({ kind: "secondDeclaration" }),
+			);
+		});
+
+		it("re-submit from awaiting_cse_opinion goes back to awaiting_revision_choice when a gap reappears", async () => {
+			const declaration = buildDeclaration({
+				status: "awaiting_cse_opinion",
+				firstDeclarationPathChoice: "corrective_action",
+				cseRequired: true,
+			});
+			const employeeCategories = [
+				{ annualBaseWomen: "80", annualBaseMen: "100" },
+			];
+			const ctx = createOneRowSelectDb(declaration, employeeCategories);
+			const caller = await createLockedCaller(ctx.db);
+
+			await caller.submitSecondDeclaration();
+
+			const setCall = ctx.set.mock.calls
+				.map((c) => c[0] as Record<string, unknown>)
+				.find((c) => "status" in c);
+			expect(setCall?.status).toBe("awaiting_revision_choice");
+		});
+
+		it.each([
+			["justify", null],
+			["joint_evaluation", null],
+			["corrective_action", "justify"],
+			["corrective_action", "joint_evaluation"],
+		] as const)("refuses a re-submit from awaiting_cse_opinion when the paths are %s then %s, recording nothing", async (firstDeclarationPathChoice, secondDeclarationPathChoice) => {
+			const declaration = buildDeclaration({
+				status: "awaiting_cse_opinion",
+				firstDeclarationPathChoice,
+				secondDeclarationPathChoice,
+				cseRequired: true,
+			});
+			const employeeCategories = [
+				{ annualBaseWomen: "80", annualBaseMen: "100" },
+			];
+			const ctx = createOneRowSelectDb(declaration, employeeCategories);
+			const caller = await createLockedCaller(
+				ctx.db,
+				undefined,
+				undefined,
+				"user@example.com",
+			);
+
+			await expect(caller.submitSecondDeclaration()).rejects.toMatchObject({
+				code: "PRECONDITION_FAILED",
+				message:
+					"La seconde déclaration ne peut pas être transmise à cette étape de la démarche.",
+			});
+			expect(ctx.insertValues).not.toHaveBeenCalled();
+			expect(ctx.set).not.toHaveBeenCalled();
+			expect(mockEnqueueReceipt).not.toHaveBeenCalled();
+		});
+
 		it("throws NOT_FOUND when declaration is missing", async () => {
 			const ctx = createOneRowSelectDb(null);
 			const caller = await createLockedCaller(ctx.db);
@@ -1093,6 +1279,7 @@ describe("declarationRouter", () => {
 			it("refuses a second declaration without any corrected category, recording nothing", async () => {
 				const declaration = buildDeclaration({
 					status: "corrective_actions_chosen",
+					firstDeclarationPathChoice: "corrective_action",
 					cseRequired: false,
 				});
 				const ctx = createOneRowSelectDb(declaration, []);
@@ -1140,6 +1327,7 @@ describe("declarationRouter", () => {
 		it("purges the second draft slice and keeps other slices after submitSecondDeclaration", async () => {
 			const declaration = buildDeclaration({
 				status: "corrective_actions_chosen",
+				firstDeclarationPathChoice: "corrective_action",
 				cseRequired: false,
 				draft: { second: { step1: { foo: "bar" } }, main: { step1: {} } },
 			});
@@ -1164,6 +1352,7 @@ describe("declarationRouter", () => {
 		it("sets draft to null when second was the only slice after submitSecondDeclaration", async () => {
 			const declaration = buildDeclaration({
 				status: "corrective_actions_chosen",
+				firstDeclarationPathChoice: "corrective_action",
 				cseRequired: false,
 				draft: { second: { step1: { foo: "bar" } } },
 			});
@@ -1183,6 +1372,146 @@ describe("declarationRouter", () => {
 			expect(purgeCall).toBeDefined();
 			expect(purgeCall?.draft).toBeNull();
 			expect(purgeCall?.draftUpdatedAt).toBeNull();
+		});
+
+		describe("CSE opinion purge on resubmission (issue #5162)", () => {
+			function awaitingCseDb(
+				overrides: Parameters<typeof buildDeclaration>[0] = {},
+			) {
+				const declaration = buildDeclaration({
+					status: "awaiting_cse_opinion",
+					firstDeclarationPathChoice: "corrective_action",
+					cseRequired: true,
+					draft: { cse: { opinions: [] }, second: { step1: {} } },
+					...overrides,
+				});
+				return createUnderLockDb([
+					[declaration],
+					[GAP_FREE_CATEGORY].map((ec) => ({ employee_category: ec })),
+					[
+						{ filePath: "339787277/2027/avis-1.pdf" },
+						{ filePath: "339787277/2027/avis-2.pdf" },
+					],
+					[declaration],
+					[{ draft: { second: { step1: {} } } }],
+				]);
+			}
+
+			beforeEach(() => {
+				mockDeleteS3File.mockReset();
+				mockDeleteS3File.mockResolvedValue(undefined);
+			});
+
+			it("deletes opinions, associations and cse_opinion files, then clears the CSE draft", async () => {
+				const ctx = awaitingCseDb();
+				const caller = await createLockedCaller(ctx.db);
+
+				const result = await caller.submitSecondDeclaration();
+
+				expect(result).toEqual({ success: true });
+				expect(ctx.deleteFrom).toHaveBeenCalledTimes(3);
+				const setCalls = ctx.set.mock.calls.map(
+					(c) => c[0] as Record<string, unknown>,
+				);
+				expect(setCalls).toContainEqual(
+					expect.objectContaining({ cseOpinionDraftUpdatedAt: null }),
+				);
+				const purgeCall = setCalls.find((c) => "draft" in c);
+				expect(purgeCall?.draft).toEqual({ second: { step1: {} } });
+			});
+
+			it("stays awaiting_cse_opinion when the gap is resolved and CSE is required", async () => {
+				const ctx = awaitingCseDb();
+				const caller = await createLockedCaller(ctx.db);
+
+				await caller.submitSecondDeclaration();
+
+				const projectionCall = ctx.set.mock.calls
+					.map((c) => c[0] as Record<string, unknown>)
+					.find((c) => "status" in c);
+				expect(projectionCall?.status).toBe("awaiting_cse_opinion");
+			});
+
+			it("deletes the purged PDF objects from S3 after the transaction commits", async () => {
+				const ctx = awaitingCseDb();
+				const caller = await createLockedCaller(ctx.db);
+
+				await caller.submitSecondDeclaration();
+
+				expect(mockDeleteS3File.mock.calls.map((c) => c[0])).toEqual([
+					"339787277/2027/avis-1.pdf",
+					"339787277/2027/avis-2.pdf",
+				]);
+			});
+
+			it("still succeeds when the S3 deletion fails", async () => {
+				mockDeleteS3File.mockRejectedValueOnce(new Error("S3 down"));
+				const ctx = awaitingCseDb();
+				const caller = await createLockedCaller(ctx.db);
+
+				const result = await caller.submitSecondDeclaration();
+
+				expect(result).toEqual({ success: true });
+				expect(ctx.deleteFrom).toHaveBeenCalledTimes(3);
+			});
+
+			it("purges when the resubmission leaves a gap and moves to the revision choice", async () => {
+				const declaration = buildDeclaration({
+					status: "awaiting_cse_opinion",
+					firstDeclarationPathChoice: "corrective_action",
+					cseRequired: true,
+				});
+				const ctx = createUnderLockDb([
+					[declaration],
+					[{ annualBaseWomen: "80", annualBaseMen: "100" }].map((ec) => ({
+						employee_category: ec,
+					})),
+					[{ filePath: "339787277/2027/avis-1.pdf" }],
+					[declaration],
+					[],
+				]);
+				const caller = await createLockedCaller(ctx.db);
+
+				await caller.submitSecondDeclaration();
+
+				const projectionCall = ctx.set.mock.calls
+					.map((c) => c[0] as Record<string, unknown>)
+					.find((c) => "status" in c);
+				expect(projectionCall?.status).toBe("awaiting_revision_choice");
+				expect(ctx.deleteFrom).toHaveBeenCalledTimes(3);
+			});
+
+			it("keeps the CSE rows when the status is not awaiting_cse_opinion", async () => {
+				const declaration = buildDeclaration({
+					status: "corrective_actions_chosen",
+					firstDeclarationPathChoice: "corrective_action",
+					cseRequired: true,
+				});
+				const ctx = createOneRowSelectDb(
+					declaration,
+					[GAP_FREE_CATEGORY],
+					[declaration],
+				);
+				const caller = await createLockedCaller(ctx.db);
+
+				await caller.submitSecondDeclaration();
+
+				expect(ctx.deleteFrom).not.toHaveBeenCalled();
+				expect(mockDeleteS3File).not.toHaveBeenCalled();
+			});
+
+			it("refuses the resubmission on a justify path without purging", async () => {
+				const ctx = awaitingCseDb({ secondDeclarationPathChoice: "justify" });
+				const caller = await createLockedCaller(ctx.db);
+
+				await expect(caller.submitSecondDeclaration()).rejects.toMatchObject({
+					code: "PRECONDITION_FAILED",
+					message:
+						"La seconde déclaration ne peut pas être transmise à cette étape de la démarche.",
+				});
+				expect(ctx.deleteFrom).not.toHaveBeenCalled();
+				expect(mockDeleteS3File).not.toHaveBeenCalled();
+			});
 		});
 	});
 
@@ -1269,8 +1598,15 @@ describe("declarationRouter", () => {
 			});
 			const ctx = createSimpleSelectDb(
 				declaration,
-				[{ eventType: "second_declaration_submit" }],
 				[],
+				[],
+				[
+					{
+						eventType: "second_declaration_submit",
+						round: 2,
+						createdAt: new Date("2027-05-01T10:00:00Z"),
+					},
+				],
 			);
 			const caller = await createLockedCaller(ctx.db);
 
@@ -1304,8 +1640,15 @@ describe("declarationRouter", () => {
 			});
 			const ctx = createSimpleSelectDb(
 				declaration,
-				[{ eventType: "second_declaration_submit" }],
 				[],
+				[],
+				[
+					{
+						eventType: "second_declaration_submit",
+						round: 2,
+						createdAt: new Date("2027-05-01T10:00:00Z"),
+					},
+				],
 			);
 			const caller = await createLockedCaller(ctx.db);
 
@@ -1323,11 +1666,9 @@ describe("declarationRouter", () => {
 				cseRequired: true,
 				firstDeclarationPathChoice: "justify",
 			});
-			const ctx = createSimpleSelectDb(
-				declaration,
-				[],
-				[{ eventType: "joint_evaluation_submit", round: 1 }],
-			);
+			const ctx = createSimpleSelectDb(declaration, [
+				{ eventType: "joint_evaluation_submit", round: 1 },
+			]);
 			const caller = await createLockedCaller(ctx.db);
 
 			await expect(
@@ -1347,8 +1688,15 @@ describe("declarationRouter", () => {
 			});
 			const ctx = createSimpleSelectDb(
 				declaration,
-				[{ eventType: "second_declaration_submit" }],
 				[{ eventType: "cse_opinion_submit", round: null }],
+				[],
+				[
+					{
+						eventType: "second_declaration_submit",
+						round: 2,
+						createdAt: new Date("2027-05-01T10:00:00Z"),
+					},
+				],
 			);
 			const caller = await createLockedCaller(ctx.db);
 
@@ -1467,8 +1815,15 @@ describe("declarationRouter", () => {
 				});
 				const ctx = createSimpleSelectDb(
 					declaration,
-					[{ eventType: "second_declaration_submit" }],
 					[],
+					[],
+					[
+						{
+							eventType: "second_declaration_submit",
+							round: 2,
+							createdAt: new Date("2027-05-01T10:00:00Z"),
+						},
+					],
 				);
 				const caller = await createLockedCaller(ctx.db);
 
@@ -1535,8 +1890,15 @@ describe("declarationRouter", () => {
 				});
 				const ctx = createSimpleSelectDb(
 					declaration,
-					[{ eventType: "second_declaration_submit" }],
 					[],
+					[],
+					[
+						{
+							eventType: "second_declaration_submit",
+							round: 2,
+							createdAt: new Date("2027-05-01T10:00:00Z"),
+						},
+					],
 				);
 				const caller = await createLockedCaller(ctx.db);
 
@@ -1563,7 +1925,7 @@ describe("declarationRouter", () => {
 					main: { step1: {} },
 				},
 			});
-			const ctx = createSimpleSelectDb(declaration, [], [], [declaration]);
+			const ctx = createSimpleSelectDb(declaration, [], [declaration]);
 			const caller = await createLockedCaller(ctx.db);
 
 			await caller.saveCompliancePath({
@@ -1586,7 +1948,7 @@ describe("declarationRouter", () => {
 				cseRequired: true,
 				draft: { compliance: { step1: { path: "justify" } } },
 			});
-			const ctx = createSimpleSelectDb(declaration, [], [], [declaration]);
+			const ctx = createSimpleSelectDb(declaration, [], [declaration]);
 			const caller = await createLockedCaller(ctx.db);
 
 			await caller.saveCompliancePath({
@@ -1846,6 +2208,391 @@ describe("declarationRouter", () => {
 		});
 	});
 
+	describe("re-transmitting the last deposit of a closed démarche (#5165)", () => {
+		function history(
+			...events: Array<{ eventType: string; round?: number | null }>
+		): TransmissionHistoryEvent[] {
+			const base = Date.parse("2027-06-01T10:00:00Z");
+			return events.map((event, index) => ({
+				eventType: event.eventType,
+				round: event.round ?? null,
+				createdAt: new Date(base + index * 60_000),
+			}));
+		}
+
+		function insertedEventTypes(ctx: {
+			insertValues: { mock: { calls: unknown[][] } };
+		}): string[] {
+			const rows = ctx.insertValues.mock.calls[0]?.[0] as Array<{
+				eventType: string;
+				round: number | null;
+			}>;
+			return rows.map((row) => row.eventType);
+		}
+
+		describe("submitJointEvaluation", () => {
+			it("keeps the démarche closed and preserves the round of the re-transmitted report", async () => {
+				const declaration = buildDeclaration({
+					status: "demarche_completed",
+					cseRequired: false,
+					firstDeclarationPathChoice: "joint_evaluation",
+				});
+				const ctx = createJointEvaluationDb(
+					declaration,
+					[JOINT_EVALUATION_FILE],
+					[],
+					history({ eventType: "joint_evaluation_submit", round: 1 }),
+				);
+				const caller = await createLockedCaller(ctx.db);
+				await caller.submitJointEvaluation();
+
+				expect(ctx.set.mock.calls[0]?.[0]).toMatchObject({
+					status: "demarche_completed",
+				});
+				expect(insertedEventTypes(ctx)).toEqual([
+					"joint_evaluation_submit",
+					"demarche_complete",
+				]);
+				const rows = ctx.insertValues.mock.calls[0]?.[0] as Array<{
+					round: number | null;
+				}>;
+				expect(rows[0]?.round).toBe(1);
+			});
+
+			it("preserves round 2 once a second declaration was transmitted", async () => {
+				const declaration = buildDeclaration({
+					status: "demarche_completed",
+					cseRequired: false,
+					firstDeclarationPathChoice: "corrective_action",
+					secondDeclarationPathChoice: "joint_evaluation",
+				});
+				const ctx = createJointEvaluationDb(
+					declaration,
+					[JOINT_EVALUATION_FILE],
+					[],
+					history(
+						{ eventType: "second_declaration_submit", round: 2 },
+						{ eventType: "joint_evaluation_submit", round: 2 },
+					),
+				);
+				const caller = await createLockedCaller(ctx.db);
+				await caller.submitJointEvaluation();
+
+				const rows = ctx.insertValues.mock.calls[0]?.[0] as Array<{
+					eventType: string;
+					round: number | null;
+				}>;
+				expect(rows[0]).toMatchObject({
+					eventType: "joint_evaluation_submit",
+					round: 2,
+				});
+				expect(ctx.set.mock.calls[0]?.[0]).toMatchObject({
+					status: "demarche_completed",
+				});
+			});
+
+			it("refuses the re-transmission when another step is the last transmission", async () => {
+				const declaration = buildDeclaration({
+					status: "demarche_completed",
+					cseRequired: false,
+					firstDeclarationPathChoice: "joint_evaluation",
+				});
+				const ctx = createJointEvaluationDb(
+					declaration,
+					[JOINT_EVALUATION_FILE],
+					[],
+					history({ eventType: "second_declaration_submit", round: 2 }),
+				);
+				const caller = await createLockedCaller(ctx.db);
+
+				await expect(caller.submitJointEvaluation()).rejects.toMatchObject({
+					code: "PRECONDITION_FAILED",
+					message:
+						"L'évaluation conjointe ne peut pas être transmise à cette étape de la démarche.",
+				});
+				expect(ctx.insertValues).not.toHaveBeenCalled();
+			});
+
+			it("promotes the staged report into the transmitted file on transmission", async () => {
+				const stagedUpload = {
+					fileId: "file-staged",
+					fileName: "rapport-v2.pdf",
+					filePath: "uploads/rapport-v2.pdf",
+					uploadedAt: new Date("2027-06-02T10:00:00Z").toISOString(),
+				};
+				const declaration = buildDeclaration({
+					status: "demarche_completed",
+					cseRequired: false,
+					firstDeclarationPathChoice: "joint_evaluation",
+					draft: { joint: { upload: stagedUpload } },
+					draftUpdatedAt: new Date(),
+				});
+				// Existing transmitted report, then the stages-1 departure, then the
+				// transmitted report the promotion just inserted.
+				const ctx = createUnderLockDb(
+					[
+						[declaration],
+						[{ at: null }],
+						[{ id: "file-old", filePath: "uploads/rapport.pdf" }],
+						[JOINT_EVALUATION_FILE],
+					],
+					[],
+					history({ eventType: "joint_evaluation_submit", round: 1 }),
+				);
+				const caller = await createLockedCaller(ctx.db);
+
+				await caller.submitJointEvaluation();
+
+				const fileInserts = ctx.insertValues.mock.calls
+					.map((call) => call[0] as Record<string, unknown>)
+					.filter((value) => value.type === "joint_evaluation");
+				expect(fileInserts).toHaveLength(1);
+				expect(fileInserts[0]).toMatchObject({
+					id: "file-staged",
+					fileName: "rapport-v2.pdf",
+					filePath: "uploads/rapport-v2.pdf",
+				});
+			});
+		});
+
+		describe("submitSecondDeclaration", () => {
+			it("reopens the revision choice when the gap persists", async () => {
+				const declaration = buildDeclaration({
+					status: "demarche_completed",
+					cseRequired: false,
+					firstDeclarationPathChoice: "corrective_action",
+				});
+				const ctx = createOneRowSelectDb(
+					declaration,
+					[{ annualBaseWomen: "80", annualBaseMen: "100" }],
+					[],
+					history({ eventType: "second_declaration_submit", round: 2 }),
+				);
+				const caller = await createLockedCaller(ctx.db);
+				await caller.submitSecondDeclaration();
+
+				expect(ctx.set.mock.calls[0]?.[0]).toMatchObject({
+					status: "awaiting_revision_choice",
+				});
+				expect(insertedEventTypes(ctx)).toEqual([
+					"demarche_reopened",
+					"second_declaration_submit",
+				]);
+			});
+
+			it("keeps the démarche closed when the gap is resolved", async () => {
+				const declaration = buildDeclaration({
+					status: "demarche_completed",
+					cseRequired: false,
+					firstDeclarationPathChoice: "corrective_action",
+				});
+				const ctx = createOneRowSelectDb(
+					declaration,
+					[{ annualBaseWomen: "100", annualBaseMen: "100" }],
+					[],
+					history({ eventType: "second_declaration_submit", round: 2 }),
+				);
+				const caller = await createLockedCaller(ctx.db);
+				await caller.submitSecondDeclaration();
+
+				expect(ctx.set.mock.calls[0]?.[0]).toMatchObject({
+					status: "demarche_completed",
+				});
+				expect(insertedEventTypes(ctx)).toEqual([
+					"second_declaration_submit",
+					"demarche_complete",
+				]);
+			});
+
+			it("applies the staged categories and reference period on transmission", async () => {
+				const staged = {
+					source: "dads",
+					categories: [
+						{
+							name: "Cadres",
+							data: {
+								womenCount: 12,
+								menCount: 18,
+								annualBaseWomen: "80",
+								annualBaseMen: "100",
+								annualVariableWomen: "0",
+								annualVariableMen: "0",
+								hourlyBaseWomen: "10",
+								hourlyBaseMen: "11",
+								hourlyVariableWomen: "0",
+								hourlyVariableMen: "0",
+							},
+						},
+					],
+					referencePeriodStart: "2025-01-01",
+					referencePeriodEnd: "2025-12-31",
+				};
+				const declaration = buildDeclaration({
+					status: "demarche_completed",
+					cseRequired: false,
+					firstDeclarationPathChoice: "corrective_action",
+					draft: { second: { "second-categories": staged } },
+					draftUpdatedAt: new Date(),
+				});
+				const ctx = createUnderLockDb(
+					[
+						[declaration],
+						[{ id: "job-1", categoryIndex: 0 }],
+						[
+							{
+								employee_category: {
+									annualBaseWomen: "80",
+									annualBaseMen: "100",
+								},
+							},
+						],
+					],
+					[],
+					history({ eventType: "second_declaration_submit", round: 2 }),
+				);
+				const caller = await createLockedCaller(ctx.db);
+
+				await caller.submitSecondDeclaration();
+
+				expect(ctx.set.mock.calls[0]?.[0]).toMatchObject({
+					secondDeclReferencePeriodStart: "2025-01-01",
+					secondDeclReferencePeriodEnd: "2025-12-31",
+				});
+				const correctionInserts = ctx.insertValues.mock.calls
+					.map((call) => call[0] as Record<string, unknown>)
+					.filter((value) => value.declarationType === "correction");
+				expect(correctionInserts).toHaveLength(1);
+				expect(correctionInserts[0]).toMatchObject({ womenCount: 12 });
+			});
+
+			it("refuses the re-transmission when the report is the last transmission", async () => {
+				const declaration = buildDeclaration({
+					status: "demarche_completed",
+					cseRequired: false,
+					firstDeclarationPathChoice: "joint_evaluation",
+				});
+				const ctx = createOneRowSelectDb(
+					declaration,
+					[{ annualBaseWomen: "100", annualBaseMen: "100" }],
+					[],
+					history({ eventType: "joint_evaluation_submit", round: 1 }),
+				);
+				const caller = await createLockedCaller(ctx.db);
+
+				await expect(caller.submitSecondDeclaration()).rejects.toMatchObject({
+					code: "PRECONDITION_FAILED",
+					message:
+						"La seconde déclaration ne peut pas être transmise à cette étape de la démarche.",
+				});
+			});
+		});
+
+		describe("saveCompliancePath", () => {
+			it("reopens the initial path choice from a round-1 terminal choice", async () => {
+				const declaration = buildDeclaration({
+					status: "demarche_completed",
+					cseRequired: false,
+					firstDeclarationPathChoice: "justify",
+				});
+				const ctx = createSimpleSelectDb(
+					declaration,
+					[],
+					[],
+					history({
+						eventType: "path_choice",
+						round: 1,
+					}),
+				);
+				const caller = await createLockedCaller(ctx.db);
+				await caller.saveCompliancePath({
+					gapJustification: "partial",
+					path: "corrective_action",
+				});
+
+				expect(ctx.set.mock.calls[0]?.[0]).toMatchObject({
+					status: "corrective_actions_chosen",
+					firstDeclarationPathChoice: "corrective_action",
+				});
+				const rows = ctx.insertValues.mock.calls[0]?.[0] as Array<{
+					eventType: string;
+					round: number | null;
+				}>;
+				expect(rows[0]).toMatchObject({
+					eventType: "demarche_reopened",
+				});
+				expect(rows[1]).toMatchObject({
+					eventType: "path_choice",
+					round: 1,
+				});
+			});
+
+			it("reopens the revision choice from a round-2 terminal choice", async () => {
+				const declaration = buildDeclaration({
+					status: "demarche_completed",
+					cseRequired: false,
+					firstDeclarationPathChoice: "corrective_action",
+					secondDeclarationPathChoice: "justify",
+				});
+				const ctx = createSimpleSelectDb(
+					declaration,
+					[],
+					[],
+					history(
+						{ eventType: "second_declaration_submit", round: 2 },
+						{ eventType: "path_choice", round: 2 },
+					),
+				);
+				const caller = await createLockedCaller(ctx.db);
+				await caller.saveCompliancePath({
+					gapJustification: "partial",
+					path: "joint_evaluation",
+				});
+
+				expect(ctx.set.mock.calls[0]?.[0]).toMatchObject({
+					status: "revised_joint_evaluation_chosen",
+					secondDeclarationPathChoice: "joint_evaluation",
+				});
+				const rows = ctx.insertValues.mock.calls[0]?.[0] as Array<{
+					eventType: string;
+					round: number | null;
+				}>;
+				expect(rows[0]).toMatchObject({
+					eventType: "demarche_reopened",
+				});
+				expect(rows[1]).toMatchObject({
+					eventType: "path_choice",
+					round: 2,
+				});
+			});
+
+			it("refuses the path choice when another step is the last transmission", async () => {
+				const declaration = buildDeclaration({
+					status: "demarche_completed",
+					cseRequired: false,
+					firstDeclarationPathChoice: "joint_evaluation",
+				});
+				const ctx = createSimpleSelectDb(
+					declaration,
+					[],
+					[],
+					history({ eventType: "joint_evaluation_submit", round: 1 }),
+				);
+				const caller = await createLockedCaller(ctx.db);
+
+				await expect(
+					caller.saveCompliancePath({
+						gapJustification: "partial",
+						path: "corrective_action",
+					}),
+				).rejects.toMatchObject({
+					code: "PRECONDITION_FAILED",
+					message:
+						"Le choix du parcours de mise en conformité n'est pas ouvert à cette étape de la démarche.",
+				});
+			});
+		});
+	});
+
 	describe("démarche mutations read their state under the declaration lock (#4661)", () => {
 		it("submit takes the lock before its first read", async () => {
 			const ctx = createSubmitMockDb(
@@ -1878,7 +2625,10 @@ describe("declarationRouter", () => {
 
 		it("submitSecondDeclaration takes the lock before its first read", async () => {
 			const ctx = createOneRowSelectDb(
-				buildDeclaration({ status: "corrective_actions_chosen" }),
+				buildDeclaration({
+					status: "corrective_actions_chosen",
+					firstDeclarationPathChoice: "corrective_action",
+				}),
 				[GAP_FREE_CATEGORY],
 			);
 			const caller = await createLockedCaller(ctx.db);

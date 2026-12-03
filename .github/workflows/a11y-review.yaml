@@ -1,0 +1,126 @@
+# Revue RGAA de chaque pull request, bornée à son diff (docs/accessibilite-ultra11y.md).
+#
+#   static ──► publish
+#
+# - static : aucun secret, aucun modèle. Fichiers d'interface modifiés sous packages/app depuis la
+#   merge-base, `ultra11y audit <fichiers> --since` puis `ultra11y verify --manual --since` : les
+#   constats du moteur sur le diff, et les critères que le diff peut affecter sans qu'aucune règle
+#   statique ne les tranche, laissés « à évaluer » par un humain (`/review gates` en local, `/acci`
+#   pour l'audit complet à la demande).
+# - publish : commentaires en ligne sur les lignes du diff (une seule fois chacun), un
+#   commentaire de synthèse unique édité en place, et le statut INFORMATIF `a11y/rgaa`.
+#
+# `a11y/rgaa` ne doit JAMAIS être ajouté aux checks requis de la protection de branche : les
+# critères de jugement restent « à évaluer ». Il vaut `failure` quand un constat atteint la gravité
+# `bloquant` (convention du bot rgaa-review d'iterion), `success` sinon, et `error` — jamais un
+# vert silencieux — quand le diff n'a pas pu être lu ou que le moteur a échoué. Relancer :
+# « Re-run jobs ».
+name: ♿ Revue accessibilité
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches:
+      - alpha
+      - "epic/**"
+    paths:
+      - "packages/app/src/**/*.tsx"
+      - "packages/app/src/**/*.jsx"
+      - "packages/app/src/**/*.css"
+      - "packages/app/src/**/*.scss"
+      - "packages/app/src/**/*.html"
+      - ".github/workflows/a11y-review.yaml"
+      - "scripts/a11y/**"
+
+permissions: {}
+
+concurrency:
+  cancel-in-progress: true
+  group: a11y-review-${{ github.event.pull_request.number }}
+
+env:
+  REVIEW_DIR: packages/app/.ultra11y/review
+
+jobs:
+  static:
+    name: "Accessibilité · Analyse statique du diff"
+    # Ni brouillon, ni fork (pas de secret, pas d'écriture), ni montée de dépendances.
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.event.pull_request.user.login != 'renovate[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Audit and open criteria scoped to the diff
+        id: static
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: node scripts/a11y/review-engine.mjs static --base-ref "$BASE_REF"
+      - name: Upload the review directory
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: a11y-review-static
+          path: ${{ env.REVIEW_DIR }}/
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: warn
+
+  publish:
+    name: "Accessibilité · Publication de la revue"
+    needs: static
+    if: ${{ !cancelled() && needs.static.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
+    steps:
+      - name: Checkout the review scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          sparse-checkout: scripts/a11y
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: ".nvmrc"
+      - name: Download the static review
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: a11y-review-static
+          path: ${{ runner.temp }}/a11y-static
+      # A missing review document (static job failed or cancelled) is published as an `error`
+      # status, never skipped.
+      - name: Publish comments and the a11y/rgaa status
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node scripts/a11y/publish-review.mjs --review "$RUNNER_TEMP/a11y-static/a11y-review.json" \
+            --repo "$REPOSITORY" --pr "$PR_NUMBER" --sha "$HEAD_SHA" --run-url "$RUN_URL" --gate-severity bloquant

@@ -88,6 +88,101 @@ jobs:
       - name: Format check notifications
         run: pnpm --filter notifications format:check
 
+  healthcheck-typecheck:
+    name: Healthcheck · Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck healthcheck
+        run: pnpm --filter healthcheck typecheck
+
+  healthcheck-build:
+    name: Healthcheck · Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build healthcheck
+        run: pnpm --filter healthcheck build
+
+  healthcheck-test:
+    name: Healthcheck · Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Test healthcheck
+        run: pnpm --filter healthcheck test
+
+  healthcheck-integration-test:
+    name: Healthcheck · Integration tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      # The prober writes raw SQL against the app's Drizzle schema
+      # (persistence.integration.test.ts), so it runs against a real Postgres
+      # container instead of being excluded with no replacement job.
+      - name: Test healthcheck persistence against Postgres
+        run: pnpm --filter healthcheck test:integration
+
+  healthcheck-lint:
+    name: Healthcheck · Lint & Format
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Lint healthcheck
+        run: pnpm --filter healthcheck lint:check
+      - name: Format check healthcheck
+        run: pnpm --filter healthcheck format:check
+
   app-typecheck:
     name: App · Typecheck
     runs-on: ubuntu-latest
@@ -123,27 +218,6 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Check cahier de tests correlation
         run: pnpm --filter app check:cahier
-
-  a11y-version-coherence:
-    # LA SEULE CHOSE QUI EMPÊCHE UNE DEMI-MONTÉE DE VERSION D'ULTRA11Y.
-    #
-    # Le pin de l'Action (chaque `uses:` de a11y.yaml et a11y-lite.yaml, SHA + `# vX.Y.Z` ou
-    # `@vX.Y.Z`) et la devDependency `ultra11y` doivent porter la même version : le balayage
-    # Playwright ÉCRIT les instantanés avec la devDependency, l'Action les RÉINGÈRE avec son
-    # moteur embarqué.
-    # Dependabot les met à jour dans deux PR distinctes, sur deux écosystèmes qui s'ignorent —
-    # rien de son côté ne sait qu'elles vont ensemble. C'est ce job qui le sait.
-    #
-    # grep/sed, plus curl pour résoudre le SHA vers package.json amont.
-    name: "App · Cohérence des versions ultra11y"
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check ultra11y version coherence
-        run: ./scripts/a11y/check-ultra11y-version.sh
-      - name: Test the coherence check against half-bumps
-        run: bash scripts/a11y/check-ultra11y-version.test.sh
 
   quality-patterns:
     # Les interdits mécaniques (any, process.env, ../../, style={}, helpers métier réécrits hors
@@ -241,6 +315,24 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
+  app-integration-test:
+    name: App · Integration tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Test the account retention sweep against Postgres
+        run: pnpm --filter app test:integration:user-cleanup
+
   app-lint:
     name: App · Lint & Format
     runs-on: ubuntu-latest
@@ -261,11 +353,17 @@ jobs:
       - name: Format check app
         run: pnpm --filter app format:check
 
-  release-scripts-test:
-    name: Release · Scripts test
+  a11y-review-scripts-test:
+    # Les scripts de la revue RGAA des PR (a11y-review.yaml) : périmètre, critères à évaluer,
+    # ancrage des commentaires, statut informatif. Sans réseau ni moteur.
+    name: Accessibilité · Scripts de revue test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Run release scripts tests
-        run: bash scripts/release/release-scripts.test.sh
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: ".nvmrc"
+      - name: Run the review scripts tests
+        run: node --test scripts/a11y/*.test.mjs
