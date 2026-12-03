@@ -154,7 +154,7 @@ describe("JointEvaluationForm", () => {
 
 		const table = screen.getByRole("table", { name: "Fichier déposé" });
 		expect(
-			within(table).getByRole("link", { name: /rapport\.pdf/ }),
+			await within(table).findByRole("link", { name: /rapport\.pdf/ }),
 		).toHaveAttribute("target", "_blank");
 		expect(
 			within(table).getByRole("button", { name: "Supprimer rapport.pdf" }),
