@@ -225,7 +225,7 @@ describe("CompanyInfoBanner", () => {
 		expect(screen.queryByText("Code NAF :")).not.toBeInTheDocument();
 	});
 
-	it("renders '< 50' and hides the CSE row when gipWorkforce is null", () => {
+	it("renders 'moins de 50' and hides the CSE row when gipWorkforce is null", () => {
 		render(
 			<CompanyInfoBanner
 				company={{ ...baseCompany, gipWorkforce: null }}
@@ -239,7 +239,7 @@ describe("CompanyInfoBanner", () => {
 		expect(screen.queryByText("Existence d'un CSE :")).not.toBeInTheDocument();
 	});
 
-	it("shows '< 50' instead of the exact headcount of a company present in the GIP file below the threshold", () => {
+	it("shows 'moins de 50' instead of the exact headcount of a company present in the GIP file below the threshold", () => {
 		// Issue 3914: the bracket was keyed on "absent from the GIP file", so a
 		// company present with 37 employees rendered "37".
 		render(

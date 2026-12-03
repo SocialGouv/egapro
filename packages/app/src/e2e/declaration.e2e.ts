@@ -1155,7 +1155,7 @@ test.describe("Workforce comes from the GIP file, not the company registry", () 
 			await resetDeclarationToDraft();
 		});
 
-		test('mon espace shows "< 50" and drops the CSE field and the edit button', async ({
+		test('mon espace shows "moins de 50" and drops the CSE field and the edit button', async ({
 			page,
 		}) => {
 			await page.goto(MY_SPACE);
@@ -1167,7 +1167,7 @@ test.describe("Workforce comes from the GIP file, not the company registry", () 
 			await expect(companyInfo).toContainText(
 				`Effectif annuel moyen en ${currentYear - 1} :`,
 			);
-			await expect(companyInfo).toContainText("< 50");
+			await expect(companyInfo).toContainText("moins de 50");
 			await expect(companyInfo).not.toContainText("Existence d'un CSE");
 			await expect(
 				page.getByRole("button", { exact: true, name: "Modifier" }),
@@ -1211,7 +1211,7 @@ test.describe("Workforce comes from the GIP file, not the company registry", () 
 			await expect(companyInfo).toContainText(
 				`Effectif annuel moyen en ${currentYear - 1} :`,
 			);
-			await expect(companyInfo).toContainText("< 50");
+			await expect(companyInfo).toContainText("moins de 50");
 			await expect(companyInfo).not.toContainText("37");
 		});
 	});
