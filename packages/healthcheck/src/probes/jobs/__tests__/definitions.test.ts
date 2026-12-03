@@ -5,14 +5,13 @@ import { describe, expect, it } from "vitest";
 import { AUDIT_JOB_DEFINITIONS } from "../definitions.js";
 
 /**
- * The five job crons are declared twice by necessity: the deployment manifests
+ * The four job crons are declared twice by necessity: the deployment manifests
  * own them, and this worker repeats them because the freshness rule must not be
  * re-derived by the screen (and a Kubernetes API client is refused). These
  * tests are what keeps the copy honest — a manifest edit that skips
  * `definitions.ts` fails here instead of silently shifting `next_expected_at`.
  */
 const MANIFEST_OF: Record<string, string> = {
-	"job-export-generate": ".kontinuous/templates/export-cron.yaml",
 	"job-gip-mds-import": ".kontinuous/templates/gip-mds-import-cron.yaml",
 	"job-declaration-cleanup":
 		".kontinuous/templates/declaration-cleanup-cron.yaml",

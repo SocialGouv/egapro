@@ -32,7 +32,6 @@ src/
       definitions.ts   the four regulatory cron jobs, with their cron
       freshness.ts     staleness rule and window (pure)
       auditTrace.ts    last success/failure in audit.action_log
-      exports.ts       app_export corroboration of the export job
       pgbossSchedules.ts  the eight reminder schedules, cron read from pg-boss
       emailQueue.ts    failures and oldest pending job of email-notification
 ```
@@ -94,7 +93,6 @@ soon as no success line exists inside its window.
 
 | Job | Trace read | Criticality |
 |---|---|---|
-| `export-generate-daily` | `export.generate` success, corroborated by a recent `app_export` row | critical |
 | `gip-mds-import-daily` | `gip_mds.import` success | critical |
 | `declaration-cleanup-daily` | `system.declaration_cleanup` success | critical |
 | `user-cleanup-daily` | `system.user_cleanup` success | critical |

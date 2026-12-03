@@ -209,9 +209,9 @@ La passerelle APISIX qui protège l'API privée consommée par SUIT (système d'
 
 ### 4.11 Historique des CronJobs
 
-Kubernetes conserve l'historique des exécutions de chaque CronJob de maintenance (purge d'audit, purge des déclarations, import GIP-MDS, génération d'exports, actualisation data.gouv) : les 3 dernières exécutions réussies et les 3 dernières en échec, par CronJob.
+Kubernetes conserve l'historique des exécutions de chaque CronJob de maintenance (purge d'audit, purge des déclarations, import GIP-MDS, actualisation data.gouv) : les 3 dernières exécutions réussies et les 3 dernières en échec, par CronJob.
 
-**Sources** : `successfulJobsHistoryLimit` / `failedJobsHistoryLimit` dans `.kontinuous/templates/audit-cleanup-cron.yaml`, `declaration-cleanup-cron.yaml`, `export-cron.yaml`, `gip-mds-import-cron.yaml`, `data-gouv-cron.yaml`.
+**Sources** : `successfulJobsHistoryLimit` / `failedJobsHistoryLimit` dans `.kontinuous/templates/audit-cleanup-cron.yaml`, `declaration-cleanup-cron.yaml`, `gip-mds-import-cron.yaml`, `data-gouv-cron.yaml`.
 
 ### 4.12 Compteurs de limitation de débit de l'API publique
 

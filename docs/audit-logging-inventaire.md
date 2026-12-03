@@ -20,15 +20,13 @@ listed as a named exemption. The only third state this table accepts is a route
 whose wiring is in flight in a named open PR, and it is listed apart from the
 counts — never inside them.
 
-### Instrumented through `withAuditedRoute` (16)
+### Instrumented through `withAuditedRoute` (14)
 
 | Route | Action key |
 |---|---|
 | `cse-opinion-pdf` | `PDF_CSE_OPINION_DOWNLOAD` |
 | `declaration-lock/release` | `DECLARATION_LOCK_RELEASED` |
 | `declaration-pdf` | `PDF_DECLARATION_DOWNLOAD` |
-| `export/download` | `EXPORT_DOWNLOAD` |
-| `export/generate` | `EXPORT_GENERATE` |
 | `gip-mds/import` | `GIP_MDS_IMPORT` |
 | `joint-evaluation-pdf` | `PDF_JOINT_EVALUATION_DOWNLOAD` |
 | `prefill-pdf` | `PDF_PREFILL_DOWNLOAD` |

@@ -266,20 +266,6 @@ Ne **pas** ajouter d'en-tête `Accept` sur la route GIP-MDS : le WAF de SUIT ré
 
 ---
 
-## Génération de l'export annuel
-
-**Symptôme.** `En retard — Génération de l'export annuel`, message `en retard` ou `dernier succès …`.
-
-**Ce que ça veut dire.** Le CronJob de 02:00 UTC n'a pas laissé de succès `export.generate` corroboré par une ligne `app_export` dans sa fenêtre. L'export que la DGT et data.gouv consomment n'est pas à jour.
-
-**Diagnostic.** `kubectl -n <namespace> get jobs -l app=export-generate-daily` et les logs du dernier Job ; appeler la route de génération à la main sur un environnement de test ; vérifier `EGAPRO_EXPORT_API_TOKEN`.
-
-**Action.** Relancer le CronJob (`kubectl create job --from=cronjob/export-generate-daily …`) après avoir corrigé la cause (jeton, espace disque, base). Vérifier ensuite la ligne `app_export` et la prochaine exécution attendue à l'écran.
-
-**Escalade.** Équipe applicative ; DGT si l'export manque plusieurs jours.
-
----
-
 ## Import GIP-MDS
 
 **Symptôme.** `En retard — Import GIP-MDS`.

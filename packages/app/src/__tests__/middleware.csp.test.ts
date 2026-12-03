@@ -106,13 +106,11 @@ describe("content security policy", () => {
 		expect(forwardedRequestHeader(response, "x-nonce")).toBe(nonceOf(response));
 	});
 
-	it.each([
-		"/api/export/generate",
-		"/api/export/download?year=2026",
-		"/api/gip-mds/import",
-	])("hands the cron's bearer token to the handler of %s untouched", async (pathname) => {
+	it("hands the cron's bearer token to the handler untouched", async () => {
 		const response = await middleware(
-			makeRequest(pathname, { authorization: "Bearer cron-token" }),
+			makeRequest("/api/gip-mds/import", {
+				authorization: "Bearer cron-token",
+			}),
 		);
 
 		expect(response.status).toBe(200);

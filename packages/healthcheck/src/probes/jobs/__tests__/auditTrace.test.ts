@@ -1,5 +1,5 @@
 import type { Sql } from "postgres";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { createAuditJobProbe } from "../auditTrace.js";
 import { AUDIT_JOB_DEFINITIONS } from "../definitions.js";
@@ -10,8 +10,7 @@ const MINUTE = 60_000;
 
 type SqlCall = { text: string; values: readonly unknown[] };
 
-const EXPORT_JOB = AUDIT_JOB_DEFINITIONS[0];
-const GIP_JOB = AUDIT_JOB_DEFINITIONS[1];
+const GIP_JOB = AUDIT_JOB_DEFINITIONS[0];
 
 function recordingSql(respond: (call: SqlCall) => unknown) {
 	const calls: SqlCall[] = [];
@@ -39,18 +38,13 @@ function traceSql(trace: {
 	]).sql;
 }
 
-function probe(
-	sql: Sql,
-	definition = GIP_JOB,
-	options: { corroborate?: (since: Date) => Promise<boolean> } = {},
-) {
+function probe(sql: Sql, definition = GIP_JOB) {
 	return createAuditJobProbe({
 		sql,
 		definition,
 		staleHours: 26,
 		secrets: [],
 		now: () => NOW,
-		...options,
 	});
 }
 
@@ -142,49 +136,6 @@ describe("audit job probe", () => {
 
 		expect(inside.status).toBe("operational");
 		expect(outside.status).toBe("unavailable");
-	});
-
-	it("disbelieves an export success with no archive behind it", async () => {
-		const { sql, calls } = recordingSql((call) =>
-			call.text.includes("app_export")
-				? [{ lastGeneratedAt: null }]
-				: [{ lastSuccessAt: ago(3 * HOUR), lastFailureAt: null }],
-		);
-		const corroborate = vi.fn(async (since: Date) => {
-			const rows = await sql<{ lastGeneratedAt: Date | null }[]>`
-				SELECT max(generated_at) AS "lastGeneratedAt" FROM app_export WHERE generated_at >= ${since}
-			`;
-			return rows[0]?.lastGeneratedAt != null;
-		});
-
-		const result = await probe(sql, EXPORT_JOB, { corroborate }).probe(
-			new AbortController().signal,
-		);
-
-		expect(corroborate).toHaveBeenCalledTimes(1);
-		expect(calls.map((call) => call.text)).toEqual([
-			expect.stringContaining("audit.action_log"),
-			expect.stringContaining("app_export"),
-		]);
-		expect(result.status).toBe("unavailable");
-		expect(result.message).toBe(
-			"en retard — succès annoncé sans archive générée",
-		);
-	});
-
-	it("believes the export when the archive row exists", async () => {
-		const { sql } = recordingSql((call) =>
-			call.text.includes("app_export")
-				? [{ lastGeneratedAt: ago(3 * HOUR) }]
-				: [{ lastSuccessAt: ago(3 * HOUR), lastFailureAt: null }],
-		);
-		const corroborate = vi.fn(async () => true);
-
-		const result = await probe(sql, EXPORT_JOB, { corroborate }).probe(
-			new AbortController().signal,
-		);
-
-		expect(result.status).toBe("operational");
 	});
 
 	it("is degraded when the audit schema was never initialised", async () => {

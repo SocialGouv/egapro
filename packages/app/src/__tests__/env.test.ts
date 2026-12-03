@@ -87,35 +87,6 @@ describe("env boolean flags", () => {
 	});
 });
 
-describe("EGAPRO_EXPORT_API_TOKEN", () => {
-	async function loadExportApiToken(
-		value: string | undefined,
-	): Promise<unknown> {
-		const env = await loadEnvWith({ EGAPRO_EXPORT_API_TOKEN: value });
-		return env.EGAPRO_EXPORT_API_TOKEN;
-	}
-
-	it("drops the trailing newline a sealed secret often carries", async () => {
-		await expect(loadExportApiToken("export-token\n")).resolves.toBe(
-			"export-token",
-		);
-	});
-
-	it("keeps a token without surrounding whitespace unchanged", async () => {
-		await expect(loadExportApiToken("export-token")).resolves.toBe(
-			"export-token",
-		);
-	});
-
-	it("reduces a whitespace-only value to an empty token, which the routes refuse", async () => {
-		await expect(loadExportApiToken(" \n")).resolves.toBe("");
-	});
-
-	it("stays undefined when unset", async () => {
-		await expect(loadExportApiToken(undefined)).resolves.toBeUndefined();
-	});
-});
-
 describe("EGAPRO_RECETTE_CAMPAIGN_YEAR", () => {
 	async function loadDevEnvWithYear(
 		value: string | undefined,

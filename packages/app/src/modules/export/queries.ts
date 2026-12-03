@@ -24,7 +24,6 @@ import {
 } from "~/server/db/schema";
 import type { CseRow, FileRow, IndicatorGEntry } from "./fetchDeclarations";
 import type { DeclarationEventType } from "./shared/statusHistoryLabels";
-import type { IndicatorGRow } from "./types";
 
 // postgres.js returns ISO strings (not Date) for raw `sql<>` aggregations like
 // MAX(timestamptz) — the column-type metadata is lost. mapWith bridges that
@@ -309,44 +308,6 @@ export async function fetchCseOpinionsByDeclaration(
 		.where(inArray(cseOpinions.declarationId, declarationIds));
 
 	return groupByKey(rows, (r) => r.declarationId);
-}
-
-// ── Indicator G rows (for XLSX export) ──────────────────────────────
-
-export async function buildIndicatorGRows(
-	database: DB,
-	year: number,
-): Promise<IndicatorGRow[]> {
-	return database
-		.select({
-			siren: declarations.siren,
-			companyName: companies.name,
-			year: declarations.year,
-			declarationType: employeeCategories.declarationType,
-			categoryIndex: jobCategories.categoryIndex,
-			categoryName: jobCategories.name,
-			categorySource: jobCategories.source,
-			womenCount: employeeCategories.womenCount,
-			menCount: employeeCategories.menCount,
-			hourlyWomenCount: employeeCategories.hourlyWomenCount,
-			hourlyMenCount: employeeCategories.hourlyMenCount,
-			annualBaseWomen: employeeCategories.annualBaseWomen,
-			annualBaseMen: employeeCategories.annualBaseMen,
-			annualVariableWomen: employeeCategories.annualVariableWomen,
-			annualVariableMen: employeeCategories.annualVariableMen,
-			hourlyBaseWomen: employeeCategories.hourlyBaseWomen,
-			hourlyBaseMen: employeeCategories.hourlyBaseMen,
-			hourlyVariableWomen: employeeCategories.hourlyVariableWomen,
-			hourlyVariableMen: employeeCategories.hourlyVariableMen,
-		})
-		.from(declarations)
-		.innerJoin(companies, eq(declarations.siren, companies.siren))
-		.innerJoin(jobCategories, eq(jobCategories.declarationId, declarations.id))
-		.innerJoin(
-			employeeCategories,
-			eq(employeeCategories.jobCategoryId, jobCategories.id),
-		)
-		.where(and(submittedDeclarationCondition(), eq(declarations.year, year)));
 }
 
 // ── Indicator G presence check ──────────────────────────────────────

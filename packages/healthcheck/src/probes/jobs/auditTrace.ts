@@ -26,12 +26,6 @@ export type AuditJobProbeOptions = {
 	intervalSeconds?: number;
 	timeoutMs?: number;
 	now?: () => Date;
-	/**
-	 * Optional second source: the audit success is only believed when this
-	 * resolves `true` for the same window. Used by the export, whose archive
-	 * row is the proof the file was actually produced.
-	 */
-	corroborate?: (since: Date) => Promise<boolean>;
 };
 
 /**
@@ -74,7 +68,6 @@ export function createAuditJobProbe({
 	intervalSeconds = 60,
 	timeoutMs = AUDIT_PROBE_TIMEOUT_MS,
 	now = () => new Date(),
-	corroborate,
 }: AuditJobProbeOptions): Probe {
 	return {
 		key: definition.key,
@@ -97,21 +90,7 @@ export function createAuditJobProbe({
 					definition.timeZone,
 					checkedAt,
 				);
-				const since = new Date(checkedAt.getTime() - windowMs);
 				const trace = await readAuditTrace(sql, definition.action);
-
-				const successInWindow =
-					trace.lastSuccessAt !== null && trace.lastSuccessAt >= since;
-				if (successInWindow && corroborate && !(await corroborate(since))) {
-					return {
-						status: "unavailable",
-						latencyMs: elapsed(),
-						message: "en retard — succès annoncé sans archive générée",
-						nextExpectedAt: expectedAt,
-						lastSuccessAt: trace.lastSuccessAt ?? undefined,
-						lastFailureAt: trace.lastFailureAt ?? undefined,
-					};
-				}
 
 				const verdict = evaluateFreshness({
 					now: checkedAt,

@@ -6,7 +6,6 @@ import type { Probe } from "../types.js";
 import { createAuditJobProbe } from "./auditTrace.js";
 import { AUDIT_JOB_DEFINITIONS } from "./definitions.js";
 import { createEmailQueueJobProbe } from "./emailQueue.js";
-import { hasRecentExportArchive } from "./exports.js";
 import {
 	createReminderJobProbe,
 	REMINDER_SCHEDULES,
@@ -32,9 +31,6 @@ export function buildJobProbes(
 			staleHours: config.jobStaleHours,
 			secrets: config.secrets,
 			intervalSeconds: config.intervalSeconds,
-			...(definition.corroboration === "export-archive"
-				? { corroborate: (since: Date) => hasRecentExportArchive(sql, since) }
-				: {}),
 		}),
 	);
 

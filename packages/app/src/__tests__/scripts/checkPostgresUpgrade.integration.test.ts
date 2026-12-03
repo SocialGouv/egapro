@@ -144,10 +144,10 @@ describe("read-only capture against disposable PostgreSQL", () => {
 	});
 
 	it("enforces read-only execution at the server and reports a missing critical table", async () => {
-		await sql`ALTER TABLE app_export RENAME TO upgrade_test_export`;
+		await sql`ALTER TABLE app_referent RENAME TO upgrade_test_referent`;
 		// A malicious/redefined relation cannot induce writes through SELECT.
 		await sql`CREATE FUNCTION public.upgrade_test_write() RETURNS integer LANGUAGE plpgsql AS $$ BEGIN INSERT INTO app_company (siren, name) VALUES ('987654321', 'Must not persist'); RETURN 1; END $$`;
-		await sql`CREATE VIEW app_export AS SELECT upgrade_test_write() AS result`;
+		await sql`CREATE VIEW app_referent AS SELECT upgrade_test_write() AS result`;
 		try {
 			await expect(
 				captureReport(sql, "application", scope),
@@ -155,14 +155,14 @@ describe("read-only capture against disposable PostgreSQL", () => {
 			const rows =
 				await sql`SELECT count(*)::text AS count FROM app_company WHERE siren = '987654321'`;
 			expect(rows[0]?.count).toBe("0");
-			await sql`DROP VIEW app_export`;
+			await sql`DROP VIEW app_referent`;
 			expect(
 				reportProblems(await captureReport(sql, "application", scope)),
-			).toContain("Table critique absente : app_export.");
+			).toContain("Table critique absente : app_referent.");
 		} finally {
-			await sql`DROP VIEW IF EXISTS app_export`;
+			await sql`DROP VIEW IF EXISTS app_referent`;
 			await sql`DROP FUNCTION public.upgrade_test_write()`;
-			await sql`ALTER TABLE upgrade_test_export RENAME TO app_export`;
+			await sql`ALTER TABLE upgrade_test_referent RENAME TO app_referent`;
 		}
 	});
 	it("captures only aggregate pg-boss state when explicitly selected", async () => {

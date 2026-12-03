@@ -76,7 +76,6 @@ Un traitement qui ne démarre pas — image non tirée, script absent, planifica
 
 | Sonde (`key`) | Trace lue | Horaire (UTC) | Criticité |
 |---|---|---|---|
-| `job-export-generate` | succès `export.generate`, corroboré par une ligne `app_export` récente | `0 2 * * *` | critique |
 | `job-gip-mds-import` | succès `gip_mds.import` | `0 3 * * *` | critique |
 | `job-declaration-cleanup` | succès `system.declaration_cleanup` | `0 3 * * *` | critique |
 | `job-user-cleanup` | succès `system.user_cleanup` | `0 2 * * *` | critique |
