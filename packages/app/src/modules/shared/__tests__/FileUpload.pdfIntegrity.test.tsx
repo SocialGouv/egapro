@@ -1,11 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { PDFDocument } from "pdf-lib";
 import { useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { makeReadablePdfFile, preloadPdfParser } from "~/test/pdfFixtures";
+import {
+	makePagelessPdfFile,
+	makeReadablePdfFile,
+	preloadPdfParser,
+} from "~/test/pdfFixtures";
 
 import { FileUpload } from "../FileUpload";
 import { PDF_MIME_TYPE } from "../pdfIntegrity";
@@ -24,11 +27,6 @@ function encryptedPdf(name = "protege.pdf") {
 		join(process.cwd(), "src/modules/shared/__tests__/fixtures/encrypted.pdf"),
 	);
 	return pdfFile(bytes, name);
-}
-
-async function pagelessPdf(name = "vide.pdf") {
-	const document = await PDFDocument.create();
-	return pdfFile(await document.save({ addDefaultPage: false }), name);
 }
 
 function getInput() {
@@ -73,15 +71,15 @@ function selectFiles(files: File[]) {
 	fireEvent.change(getInput(), { target: { files } });
 }
 
-async function importFileUploadWithPdfLib(factory: () => object) {
+async function importFileUploadWithPdfParser(factory: () => object) {
 	vi.resetModules();
-	vi.doMock("pdf-lib", factory);
+	vi.doMock("unpdf", factory);
 	const { FileUpload: IsolatedFileUpload } = await import("../FileUpload");
 	return IsolatedFileUpload;
 }
 
 afterEach(() => {
-	vi.doUnmock("pdf-lib");
+	vi.doUnmock("unpdf");
 	vi.resetModules();
 });
 
@@ -121,7 +119,7 @@ describe("FileUpload — PDF integrity", () => {
 		const onChange = vi.fn();
 		render(<ControlledFileUpload onChange={onChange} />);
 
-		selectFiles([await pagelessPdf()]);
+		selectFiles([makePagelessPdfFile("vide.pdf")]);
 
 		await waitFor(() =>
 			expect(onChange).toHaveBeenCalledWith([], UPLOAD_ERROR.noPages()),
@@ -184,7 +182,7 @@ describe("FileUpload — PDF integrity", () => {
 
 	it("reports a network error when the PDF parser cannot be downloaded", async () => {
 		const onChange = vi.fn();
-		const IsolatedFileUpload = await importFileUploadWithPdfLib(() => {
+		const IsolatedFileUpload = await importFileUploadWithPdfParser(() => {
 			throw new Error("chunk load failed");
 		});
 		render(
@@ -211,9 +209,10 @@ describe("FileUpload — PDF integrity", () => {
 
 describe("FileUpload — files that are not PDFs", () => {
 	it("adds a spreadsheet without loading the PDF parser, which a PDF then loads", async () => {
-		const actualPdfLib = await vi.importActual<object>("pdf-lib");
-		const pdfLibFactory = vi.fn(() => actualPdfLib);
-		const IsolatedFileUpload = await importFileUploadWithPdfLib(pdfLibFactory);
+		const actualPdfParser = await vi.importActual<object>("unpdf");
+		const pdfParserFactory = vi.fn(() => actualPdfParser);
+		const IsolatedFileUpload =
+			await importFileUploadWithPdfParser(pdfParserFactory);
 		const onChange = vi.fn();
 		render(
 			<IsolatedFileUpload
@@ -236,10 +235,10 @@ describe("FileUpload — files that are not PDFs", () => {
 		selectFiles([spreadsheet]);
 
 		expect(onChange).toHaveBeenCalledWith([spreadsheet], null);
-		expect(pdfLibFactory).not.toHaveBeenCalled();
+		expect(pdfParserFactory).not.toHaveBeenCalled();
 
 		selectFiles([makeReadablePdfFile("avis.pdf")]);
 
-		await waitFor(() => expect(pdfLibFactory).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(pdfParserFactory).toHaveBeenCalledTimes(1));
 	});
 });

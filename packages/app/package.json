@@ -82,7 +82,6 @@
 		"next": "^16.3.8",
 		"next-auth": "4.24.15",
 		"notifications": "workspace:*",
-		"pdf-lib": "^1.17.1",
 		"postgres": "^3.4.9",
 		"react": "^19.2.8",
 		"react-dom": "^19.2.8",
@@ -92,6 +91,7 @@
 		"server-only": "^0.0.1",
 		"superjson": "^2.2.6",
 		"undici": "^8.11.2",
+		"unpdf": "^2.2.3",
 		"zod": "^4.3.6"
 	},
 	"devDependencies": {

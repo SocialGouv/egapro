@@ -2,19 +2,27 @@ export type PdfIntegrityIssue = "corrupted" | "encrypted" | "empty";
 
 export const PDF_MIME_TYPE = "application/pdf";
 
+type PdfInfo = { EncryptFilterName?: string | null };
+
 export async function inspectPdf(
 	file: File,
 ): Promise<PdfIntegrityIssue | null> {
-	const { PDFDocument } = await import("pdf-lib");
+	const { getDocumentProxy, getResolvedPDFJS } = await import("unpdf");
+	await getResolvedPDFJS();
 	try {
-		// pdf-lib ships ES5 error classes, so `instanceof EncryptedPDFError` never
-		// matches: load with encryption ignored and read the flag instead.
-		const document = await PDFDocument.load(await file.arrayBuffer(), {
-			ignoreEncryption: true,
-		});
-		if (document.isEncrypted) return "encrypted";
-		return document.getPageCount() === 0 ? "empty" : null;
-	} catch {
-		return "corrupted";
+		const document = await getDocumentProxy(
+			new Uint8Array(await file.arrayBuffer()),
+		);
+		try {
+			const { info } = await document.getMetadata();
+			if ((info as PdfInfo).EncryptFilterName) return "encrypted";
+			return document.numPages === 0 ? "empty" : null;
+		} finally {
+			await document.loadingTask.destroy();
+		}
+	} catch (error) {
+		return error instanceof Error && error.name === "PasswordException"
+			? "encrypted"
+			: "corrupted";
 	}
 }

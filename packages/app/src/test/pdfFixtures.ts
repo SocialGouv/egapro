@@ -7,6 +7,18 @@ const ONE_PAGE_PDF = [
 	"%%EOF",
 ].join("\n");
 
+const PAGELESS_PDF = [
+	"%PDF-1.4",
+	"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj",
+	"2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj",
+	"trailer<</Root 1 0 R>>",
+	"%%EOF",
+].join("\n");
+
+export function makePagelessPdfFile(name: string): File {
+	return new File([PAGELESS_PDF], name, { type: "application/pdf" });
+}
+
 export function makeReadablePdfFile(name: string, size?: number): File {
 	const file = new File([ONE_PAGE_PDF], name, { type: "application/pdf" });
 	if (size !== undefined) Object.defineProperty(file, "size", { value: size });
@@ -16,5 +28,5 @@ export function makeReadablePdfFile(name: string, size?: number): File {
 // The first on-demand import of the PDF parser is slow under a loaded suite:
 // warming it up keeps `findBy*` waits within their default timeout.
 export function preloadPdfParser() {
-	return import("pdf-lib");
+	return import("unpdf").then(({ getResolvedPDFJS }) => getResolvedPDFJS());
 }
