@@ -13,7 +13,8 @@
 		"purpose": "ui",
 		"sizeRange": "50-99",
 		"workforce": 70,
-		"bucket": "medium-50"
+		"bucket": "medium-50",
+		"sameWorkforceByPayBasis": true
 	},
 	{
 		"siren": "841180540",
@@ -21,7 +22,8 @@
 		"purpose": "ui",
 		"sizeRange": "50-99",
 		"workforce": 70,
-		"bucket": "medium-50"
+		"bucket": "medium-50",
+		"sameWorkforceByPayBasis": true
 	},
 	{
 		"siren": "678501263",
@@ -53,7 +55,8 @@
 		"purpose": "ui",
 		"sizeRange": "150-249",
 		"workforce": 200,
-		"bucket": "medium-150"
+		"bucket": "medium-150",
+		"sameWorkforceByPayBasis": true
 	},
 	{
 		"siren": "841978380",
@@ -77,7 +80,8 @@
 		"purpose": "ui",
 		"sizeRange": "250-999",
 		"workforce": 375,
-		"bucket": "large-250"
+		"bucket": "large-250",
+		"sameWorkforceByPayBasis": true
 	},
 	{
 		"siren": "722023728",
@@ -93,7 +97,8 @@
 		"purpose": "ui",
 		"sizeRange": "250-999",
 		"workforce": 375,
-		"bucket": "large-250"
+		"bucket": "large-250",
+		"sameWorkforceByPayBasis": true
 	},
 	{
 		"siren": "433957693",
@@ -101,7 +106,8 @@
 		"purpose": "ui",
 		"sizeRange": "1000+",
 		"workforce": 1500,
-		"bucket": "large-1000"
+		"bucket": "large-1000",
+		"sameWorkforceByPayBasis": true
 	},
 	{
 		"siren": "341810232",
@@ -109,7 +115,8 @@
 		"purpose": "ui",
 		"sizeRange": "1000+",
 		"workforce": 1500,
-		"bucket": "large-1000"
+		"bucket": "large-1000",
+		"sameWorkforceByPayBasis": true
 	},
 	{
 		"siren": "353271067",
@@ -117,7 +124,8 @@
 		"purpose": "ui",
 		"sizeRange": "1000+",
 		"workforce": 1500,
-		"bucket": "large-1000"
+		"bucket": "large-1000",
+		"sameWorkforceByPayBasis": true
 	},
 	{
 		"siren": "982198962",
@@ -189,7 +197,8 @@
 		"purpose": "ui",
 		"sizeRange": "1000+",
 		"workforce": 1500,
-		"bucket": "large-1000"
+		"bucket": "large-1000",
+		"sameWorkforceByPayBasis": true
 	},
 	{
 		"siren": "440233104",
