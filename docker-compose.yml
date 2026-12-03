@@ -1,7 +1,7 @@
 services:
   db:
     restart: always
-    image: postgres:18.7
+    image: postgres:17.11
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -9,7 +9,7 @@ services:
     ports:
       - "127.0.0.1:${POSTGRES_HOST_PORT:-5438}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
@@ -18,7 +18,7 @@ services:
 
   db-notifications:
     restart: always
-    image: postgres:18.7
+    image: postgres:17.11
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -26,7 +26,7 @@ services:
     ports:
       - "127.0.0.1:${NOTIFICATIONS_POSTGRES_HOST_PORT:-5439}:5432"
     volumes:
-      - notifpgdata:/var/lib/postgresql
+      - notifpgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s

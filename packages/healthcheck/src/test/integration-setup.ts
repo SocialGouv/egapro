@@ -9,7 +9,7 @@ import postgres from "postgres";
 let container: StartedPostgreSqlContainer | undefined;
 
 export async function setup() {
-	container = await new PostgreSqlContainer("postgres:18.7").start();
+	container = await new PostgreSqlContainer("postgres:17.11").start();
 	const databaseUrl = container.getConnectionUri();
 	process.env.DATABASE_URL = databaseUrl;
 

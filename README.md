@@ -130,7 +130,7 @@ pnpm dev:app
 
 > `docker-compose.yml` est réservé au développement local : ses services portent des identifiants par défaut publics (ceux écrits dans le fichier) et ne publient leurs ports que sur `127.0.0.1`. Ne jamais l'utiliser tel quel sur une machine exposée.
 
-Les deux bases locales (`db` et `db-notifications`) utilisent PostgreSQL 18.7, comme la CI et les tests d'intégration ; les environnements déployés (review apps, alpha) restent en PostgreSQL 17 jusqu'à leur bascule (voir [la procédure](docs/postgresql-v2-upgrade.md)). Depuis PostgreSQL 18, l'image officielle range ses données dans `/var/lib/postgresql/18/docker` : les volumes sont montés sur `/var/lib/postgresql`. Un volume créé par une version antérieure n'est pas repris : PostgreSQL 18 initialise une base vide à côté des anciens fichiers. Pour conserver des données locales, les sauvegarder avec l'ancienne image puis les restaurer ; sinon supprimer volontairement **le volume concerné**. Vérifier séparément les volumes `pgdata` et `notifpgdata`. La configuration ne supprime aucun volume automatiquement.
+Les deux bases locales (`db` et `db-notifications`) utilisent PostgreSQL 17.11. Un volume créé par PostgreSQL 14 ne peut pas être ouvert directement par PostgreSQL 17 : avant de redémarrer ces services avec une nouvelle version majeure, sauvegarder puis restaurer les données locales à conserver, ou supprimer volontairement **le volume concerné** si ses données sont jetables. Vérifier séparément les volumes `pgdata` et `notifpgdata`. La configuration ne supprime aucun volume automatiquement.
 
 L'application est accessible sur [http://localhost:3000](http://localhost:3000).
 
