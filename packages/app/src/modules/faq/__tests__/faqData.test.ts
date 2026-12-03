@@ -159,6 +159,13 @@ describe("FAQ describes the scheme the application implements", () => {
 		expect(cse).toContain(`${MAX_CSE_FILES} fichiers`);
 	});
 
+	it("states that re-transmitting the second declaration clears prepared CSE opinions", () => {
+		const cse = answersOf("avis-cse");
+
+		expect(cse).toMatch(/avis du CSE déjà préparés/i);
+		expect(cse).toMatch(/remet l'étape des avis du CSE à zéro/i);
+	});
+
 	it("states the quartile counts the domain defines", () => {
 		const quartiles = answersOf("quartiles");
 
@@ -226,10 +233,10 @@ describe("FAQ states no deadline the campaign settings can move", () => {
 			"jusqu'à ce que vous transmettiez une seconde déclaration, un rapport d'évaluation conjointe ou un avis du CSE",
 		);
 		expect(calendar).toContain(
-			"jusqu'au choix de votre nouveau parcours de mise en conformité",
+			"se ferme, elle, au choix de votre nouveau parcours de mise en conformité",
 		);
 		expect(calendar).toContain(
-			"vos avis du CSE, même une fois la démarche close",
+			"Vos avis du CSE restent modifiables même une fois la démarche close",
 		);
 	});
 

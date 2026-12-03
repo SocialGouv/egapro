@@ -8,7 +8,7 @@ Toute PR qui ajoute, retire ou ré-câble un route handler, ou change ce que `lo
 
 ## Route Handler coverage map (`src/app/api/**/route.ts`)
 
-Inventory refreshed by issues #3764, #4664 and #4491 — **28 route files**, every one of them
+Inventory refreshed by issues #3764, #4664, #4491, #5196 and #5198 — **30 route files**, every one of them
 accounted for below. Re-run the inventory with:
 
 ```bash
@@ -20,7 +20,7 @@ listed as a named exemption. The only third state this table accepts is a route
 whose wiring is in flight in a named open PR, and it is listed apart from the
 counts — never inside them.
 
-### Instrumented through `withAuditedRoute` (15)
+### Instrumented through `withAuditedRoute` (16)
 
 | Route | Action key |
 |---|---|
@@ -33,13 +33,15 @@ counts — never inside them.
 | `joint-evaluation-pdf` | `PDF_JOINT_EVALUATION_DOWNLOAD` |
 | `prefill-pdf` | `PDF_PREFILL_DOWNLOAD` |
 | `public/declarations/export` | `PUBLIC_DECLARATIONS_EXPORT` |
+| `public/representations/export` | `PUBLIC_REPRESENTATIONS_EXPORT` |
 | `public/referents-egalite-professionnelle` | `PUBLIC_REFERENT_SEARCH` |
+| `representation-declaration-lock/release` | `DECLARATION_LOCK_RELEASED` |
 | `representation-pdf` | `PDF_REPRESENTATION_DOWNLOAD` |
 | `v1/export/declarations` | `EXPORT_API_DECLARATIONS` |
 | `v1/export/representations` | `EXPORT_API_REPRESENTATIONS` |
 | `v1/files` | `EXPORT_API_FILES` |
 
-The two `public/*` rows above emit stdout only. The other routes still write
+The three `public/*` rows above emit stdout only. The other routes still write
 `audit.action_log` as well as stdout.
 
 The gap on `public/referents-egalite-professionnelle`, whose action key
@@ -64,16 +66,18 @@ The wrapper forwards the route context (`{ params }`) to `resolveContext`,
 which removes the *type-level* blocker; it does not make the conversion
 desirable.
 
-### Deliberate exemptions (10)
+### Deliberate exemptions (12)
 
 | Route | Why no audit row |
 |---|---|
 | `healthz` | Liveness probe hit by Kubernetes every few seconds. Returns `"OK"`, reads nothing. Explicitly excluded above. |
+| `readyz` | Readiness probe hit by Kubernetes every few seconds (#5198). Runs `SELECT 1` on a dedicated pool and returns 200/503; a per-probe audit line would describe the kubelet, not a user action. |
 | `e2e-clock` | Test-only clock override, unreachable in production. Auditing it would flood `action_log` from the E2E suite for zero compliance value. |
 | `test-sentry` | Throws on purpose to exercise Sentry capture, for an admin with a fresh second factor only; 404s to anyone else and always in `prod`. No user data. |
 | `v1/docs` | Serves the static Swagger UI shell; 404s in `prod`. No data access. |
 | `public/openapi.json` | Static OpenAPI document, identical for every caller. |
 | `v1/openapi.json` | idem. |
+| `v1/healthz` | Supervision probe of the SUIT gateway (#5196). Sits behind APISIX `key-auth` and returns a constant `"OK"`; it exists precisely so monitoring does not write into `action_log` as if it were a SUIT integrator. |
 | `gip-mds/mock` | Reads a checked-in fixture CSV (`data/mock-gip-mds.csv`) that stands in for the GIP MDS API until it exists. Fictional data only. |
 | `auth/logout/callback` | Bare redirect to `/` after the ProConnect end-session round-trip. The logout itself is audited by `auth/logout`; auditing the callback would double-count. |
 | `auth/[...nextauth]` | NextAuth's own catch-all. Successful login is audited in the JWT callback and failures in the `logger` hook (pattern §4 of the audit-logging rule) — wrapping the handler would duplicate every row. |
@@ -97,8 +101,8 @@ qu'un UUID technique associé à un de ces types. Le verrou de représentation,
 porté par le couple SIREN + année, n'a pas d'UUID : son année passe par
 `metadata.year`.
 
-Les actions `PUBLIC_REFERENT_SEARCH`, `PUBLIC_REFERENT_VIEW` et
-`PUBLIC_DECLARATIONS_EXPORT` s'arrêtent après l'émission stdout de `logAction` :
+Les actions `PUBLIC_REFERENT_SEARCH`, `PUBLIC_REFERENT_VIEW`,
+`PUBLIC_DECLARATIONS_EXPORT` et `PUBLIC_REPRESENTATIONS_EXPORT` s'arrêtent après l'émission stdout de `logAction` :
 aucune nouvelle ligne n'est insérée dans `audit.action_log`. Les lignes
 historiques restent soumises à la purge ordinaire.
 
@@ -125,7 +129,7 @@ pour l'action sont persistés par `logAction` et `logActionInTransaction`.
 ## Miroir stdout (#3705)
 
 En complément de `audit.action_log` pour les actions protégées, et comme seule
-trace applicative pour les trois actions publiques listées ci-dessus, `logAction`
+trace applicative pour les quatre actions publiques listées ci-dessus, `logAction`
 et `auditMiddleware` (branche « chemin non mappé ») émettent chacun une ligne
 JSON sur stdout via `~/server/audit/activityLog::emitActivityLog`, collectée
 par la plateforme d'hébergement et affichée dans Grafana. Deux points d'appel
@@ -174,7 +178,7 @@ Sur une ligne `source: "route"` ou un appel direct à `logAction`
 les clés d'une liste blanche fixe
 (`~/server/audit/activityLog::INPUT_ALLOWED_KEYS` — clés techniques : `year`,
 `siren`, `id`, `declarationId`, `fileId`, `step`, `currentStep`, `kind`,
-`type`, `slice`, `declarationNumber`, `page`, `pageSize`, `limit`, `offset`,
+`type`, `format`, `slice`, `declarationNumber`, `page`, `pageSize`, `limit`, `offset`,
 `sortBy`, `sortOrder`, `sizeRange`, `region`, `county`, `hasCse`) **et** dont
 la valeur est un nombre fini, un booléen, ou une chaîne courte
 `^[A-Za-z0-9_.:-]{1,64}$` — jamais un objet, un tableau ou une Date, même sous

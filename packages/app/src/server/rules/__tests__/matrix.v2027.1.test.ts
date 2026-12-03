@@ -233,6 +233,45 @@ const MATRIX: Case[] = [
 	},
 	{
 		label:
+			"submit_second_declaration re-submit from awaiting_cse_opinion, gap reappears",
+		from: "awaiting_cse_opinion",
+		action: "submit_second_declaration",
+		facts: base("awaiting_cse_opinion", {
+			cseRequired: true,
+			action: { stillHasGap: true },
+		}),
+		expectedTo: "awaiting_revision_choice",
+		expectedEvents: [{ type: "second_declaration_submit", round: 2 }],
+	},
+	{
+		label:
+			"submit_second_declaration re-submit from awaiting_cse_opinion, gap still resolved with CSE",
+		from: "awaiting_cse_opinion",
+		action: "submit_second_declaration",
+		facts: base("awaiting_cse_opinion", {
+			cseRequired: true,
+			action: { stillHasGap: false },
+		}),
+		expectedTo: "awaiting_cse_opinion",
+		expectedEvents: [{ type: "second_declaration_submit", round: 2 }],
+	},
+	{
+		label:
+			"submit_second_declaration re-submit from awaiting_cse_opinion, gap resolved without CSE",
+		from: "awaiting_cse_opinion",
+		action: "submit_second_declaration",
+		facts: base("awaiting_cse_opinion", {
+			cseRequired: false,
+			action: { stillHasGap: false },
+		}),
+		expectedTo: "demarche_completed",
+		expectedEvents: [
+			{ type: "second_declaration_submit", round: 2 },
+			{ type: "demarche_complete" },
+		],
+	},
+	{
+		label:
 			"submit_second_declaration re-submit from awaiting_revision_choice, gap resolved without CSE",
 		from: "awaiting_revision_choice",
 		action: "submit_second_declaration",
@@ -352,6 +391,123 @@ describe("matrix v2027.1 — all 22 transitions (incl. every from-state)", () =>
 		const result = applyAction(facts, action, rules);
 		expect(result.nextStatus).toBe(expectedTo);
 		expect(result.events).toEqual(expectedEvents);
+	});
+});
+
+describe("choice revisions — the last deposit stays re-transmittable before the CSE opinion (#4982)", () => {
+	const REVISIONS = [
+		{
+			label: "the first declaration of the direct path",
+			action: "submit",
+			lastTransmission: "first_declaration",
+			facts: {},
+			expectedTo: "awaiting_cse_opinion",
+			expectedEvents: [{ type: "submit" }],
+		},
+		{
+			label: "the first-round joint evaluation report",
+			action: "submit_joint_evaluation",
+			lastTransmission: "joint_evaluation",
+			facts: { action: { round: 1 } },
+			expectedTo: "awaiting_cse_opinion",
+			expectedEvents: [{ type: "joint_evaluation_submit", round: 1 }],
+		},
+		{
+			label: "the second-round joint evaluation report",
+			action: "submit_joint_evaluation",
+			lastTransmission: "joint_evaluation",
+			facts: { action: { round: 2 } },
+			expectedTo: "awaiting_cse_opinion",
+			expectedEvents: [{ type: "joint_evaluation_submit", round: 2 }],
+		},
+	] as const;
+
+	it.each(
+		REVISIONS,
+	)("re-accepts $label from awaiting_cse_opinion when it is the last transmission", ({
+		action,
+		lastTransmission,
+		facts,
+		expectedTo,
+		expectedEvents,
+	}) => {
+		const result = applyAction(
+			base("awaiting_cse_opinion", {
+				workforce: 120,
+				gap: 2,
+				indicatorGCalculated: false,
+				cseRequired: true,
+				lastTransmission,
+				...facts,
+			}),
+			action,
+			rules,
+		);
+
+		expect(result.nextStatus).toBe(expectedTo);
+		expect(result.events).toEqual(expectedEvents);
+	});
+
+	it("sends a re-transmitted first declaration back to the path choice when a gap appears", () => {
+		const facts = base("awaiting_cse_opinion", {
+			workforce: 300,
+			gap: 10,
+			indicatorGCalculated: true,
+			lastTransmission: "first_declaration",
+		});
+
+		expect(applyAction(facts, "submit", rules).nextStatus).toBe(
+			"awaiting_compliance_path_choice",
+		);
+	});
+
+	it("reopens the revision choice when a re-transmitted second declaration still shows a gap", () => {
+		const facts = base("awaiting_cse_opinion", {
+			lastTransmission: "second_declaration",
+			action: { stillHasGap: true },
+		});
+
+		expect(
+			applyAction(facts, "submit_second_declaration", rules).nextStatus,
+		).toBe("awaiting_revision_choice");
+	});
+
+	it.each(
+		REVISIONS.filter((revision) => revision.action !== "submit"),
+	)("refuses $label once the CSE opinion is the last transmission", ({
+		action,
+		facts,
+	}) => {
+		expect(() =>
+			applyAction(
+				base("awaiting_cse_opinion", {
+					cseRequired: true,
+					lastTransmission: "cse_opinion",
+					...facts,
+				}),
+				action,
+				rules,
+			),
+		).toThrow(NoMatchingTransitionError);
+	});
+
+	it("discriminates the joint evaluation rounds, not only the last transmission", () => {
+		const roundOne = base("awaiting_cse_opinion", {
+			cseRequired: true,
+			lastTransmission: "joint_evaluation",
+			action: { round: 1 },
+		});
+
+		expect(canApplyAction(roundOne, "submit_joint_evaluation", rules)).toBe(
+			true,
+		);
+		expect(
+			canApplyAction(
+				{ ...roundOne, action: { round: 3 } },
+				"submit_joint_evaluation",
+				rules,
+			),
+		).toBe(false);
 	});
 });
 
@@ -706,5 +862,168 @@ describe("canApplyAction — same verdict as applyAction, without throwing", () 
 				rules,
 			),
 		).toBe(true);
+	});
+});
+
+describe("re-transmitting the last deposit of a closed démarche (#5128)", () => {
+	function closed(overrides: Partial<Facts> = {}): Facts {
+		return {
+			...base("demarche_completed"),
+			cseRequired: false,
+			lastTransmission: "joint_evaluation",
+			action: { round: 1, stillHasGap: false },
+			...overrides,
+		};
+	}
+
+	describe("submit_joint_evaluation", () => {
+		it("keeps the démarche closed and preserves the round of a round-1 report", () => {
+			const result = applyAction(closed(), "submit_joint_evaluation", rules);
+
+			expect(result).toEqual({
+				nextStatus: "demarche_completed",
+				events: [
+					{ type: "joint_evaluation_submit", round: 1 },
+					{ type: "demarche_complete" },
+				],
+			});
+		});
+
+		it("preserves the round of a revised report", () => {
+			const result = applyAction(
+				closed({ action: { round: 2, stillHasGap: false } }),
+				"submit_joint_evaluation",
+				rules,
+			);
+
+			expect(result.nextStatus).toBe("demarche_completed");
+			expect(result.events).toEqual([
+				{ type: "joint_evaluation_submit", round: 2 },
+				{ type: "demarche_complete" },
+			]);
+		});
+
+		it("refuses the re-transmission when another step is the last transmission", () => {
+			expect(() =>
+				applyAction(
+					closed({ lastTransmission: "cse_opinion" }),
+					"submit_joint_evaluation",
+					rules,
+				),
+			).toThrow(NoMatchingTransitionError);
+		});
+
+		it("keeps the last report re-transmittable once a CSE has become required", () => {
+			const result = applyAction(
+				closed({ cseRequired: true }),
+				"submit_joint_evaluation",
+				rules,
+			);
+
+			expect(result.nextStatus).toBe("demarche_completed");
+		});
+	});
+
+	describe("submit_second_declaration", () => {
+		it("reopens the revision choice when the gap persists", () => {
+			const result = applyAction(
+				closed({
+					lastTransmission: "second_declaration",
+					action: { round: 2, stillHasGap: true },
+				}),
+				"submit_second_declaration",
+				rules,
+			);
+
+			expect(result).toEqual({
+				nextStatus: "awaiting_revision_choice",
+				events: [
+					{ type: "demarche_reopened" },
+					{ type: "second_declaration_submit", round: 2 },
+				],
+			});
+		});
+
+		it("keeps the démarche closed when the gap is resolved", () => {
+			const result = applyAction(
+				closed({
+					lastTransmission: "second_declaration",
+					action: { round: 2, stillHasGap: false },
+				}),
+				"submit_second_declaration",
+				rules,
+			);
+
+			expect(result).toEqual({
+				nextStatus: "demarche_completed",
+				events: [
+					{ type: "second_declaration_submit", round: 2 },
+					{ type: "demarche_complete" },
+				],
+			});
+		});
+
+		it("refuses the re-transmission when the report is the last transmission", () => {
+			expect(() =>
+				applyAction(
+					closed({ action: { round: 2, stillHasGap: false } }),
+					"submit_second_declaration",
+					rules,
+				),
+			).toThrow(NoMatchingTransitionError);
+		});
+	});
+
+	describe("choose_compliance_path", () => {
+		it("reopens the initial path choice from a round-1 terminal choice", () => {
+			const result = applyAction(
+				closed({
+					lastTransmission: "path_choice_round_1",
+					action: { path: "joint_evaluation" },
+				}),
+				"choose_compliance_path",
+				rules,
+			);
+
+			expect(result).toEqual({
+				nextStatus: "joint_evaluation_chosen",
+				events: [
+					{ type: "demarche_reopened" },
+					{ type: "path_choice", value: "joint_evaluation", round: 1 },
+				],
+			});
+		});
+
+		it("reopens the revision choice from a round-2 terminal choice", () => {
+			const result = applyAction(
+				closed({
+					lastTransmission: "path_choice_round_2",
+					action: { path: "joint_evaluation" },
+				}),
+				"choose_compliance_path",
+				rules,
+			);
+
+			expect(result).toEqual({
+				nextStatus: "revised_joint_evaluation_chosen",
+				events: [
+					{ type: "demarche_reopened" },
+					{ type: "path_choice", value: "joint_evaluation", round: 2 },
+				],
+			});
+		});
+
+		it("refuses a path choice when another step is the last transmission", () => {
+			expect(() =>
+				applyAction(
+					closed({
+						lastTransmission: "joint_evaluation",
+						action: { path: "justify" },
+					}),
+					"choose_compliance_path",
+					rules,
+				),
+			).toThrow(NoMatchingTransitionError);
+		});
 	});
 });

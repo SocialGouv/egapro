@@ -4,6 +4,8 @@ import { and, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import type { DB } from "~/server/db";
 import { db } from "~/server/db";
 import {
+	cseAnswerForYear,
+	currentDemarcheCompletedAt,
 	notCancelledCondition,
 	submittedDeclarationCondition,
 } from "~/server/db/declarationConditions";
@@ -88,7 +90,7 @@ export const statusHistoryProjection = {
 	secondDeclarationSubmittedAt: latestEventAt("second_declaration_submit"),
 	jointEvaluationSubmittedAt: latestEventAt("joint_evaluation_submit"),
 	cseOpinionCompletedAt: latestEventAt("cse_opinion_submit"),
-	demarcheCompletedAt: latestEventAt("demarche_complete"),
+	demarcheCompletedAt: currentDemarcheCompletedAt(),
 	statusHistoryArray: statusHistoryArray(),
 };
 
@@ -220,7 +222,7 @@ export async function fetchSubmittedDeclarations(
 			workforceEma: gipMdsData.workforceEma,
 			nafCode: companies.nafCode,
 			address: companies.address,
-			hasCse: companies.hasCse,
+			hasCse: cseAnswerForYear(),
 			...statusHistoryProjection,
 			...sharedExportColumns,
 		})
